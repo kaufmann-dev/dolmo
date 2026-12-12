@@ -74,7 +74,8 @@ Speech to Text and Text to Speech access, and an OIDC client for sign-in (see
   **Push to listen** stays quiet until you hold the button, then translates what was said while
   you held it. Use it in a car: two friends talk German, and when the driver needs something
   translated into Russian, they hold the button and say it. The browser records the clip, and
-  Dolmo detects which language was spoken and translates it into the other one. The button is
+  Dolmo detects which language was spoken and translates it into the other one. On a computer you
+  can hold **Space** instead of the button. The button is
   disabled while Dolmo translates or speaks. Keep the phone's microphone indicator in view; the
   microphone stays open during a push-to-listen session so a press starts at once.
 - **Taking turns** (conversation mode): Dolmo works like a walkie-talkie. A pause of about 1.5 seconds ends a turn.
