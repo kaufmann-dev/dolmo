@@ -277,5 +277,6 @@ For Coolify and Railpack:
 - Import `@elevenlabs/client` dynamically, as `#connect` does; it is browser-only and must not load during server rendering.
 - Keep the session half-duplex: mute the Scribe connection for the whole playback plus `MIC_TAIL_MS`, so Dolmo never transcribes its own voice. Run every utterance and replay through the session queue; never play audio outside it.
 - `TurnDecision` in `#lib/turn.ts` is the structured output schema. Keep it free of length or format constraints and enforce rules in `validateDecision`. When you change the prompt's rules or the decision kinds, update `validateDecision` and `turn-validation.test.ts` together.
+- Keep pure session rules (history, speech items, waiting for the speaker) in `#lib/session-logic.ts` with unit tests in `src/lib/session-logic.test.ts`.
 - `SUPPORTED_LANGUAGES` must stay within the languages of the TTS model (`TTS_MODEL` in `#lib/server/elevenlabs.ts`).
 - Every model in `MODEL_IDS` must accept every value in `EFFORTS`. Send no `thinking` or sampling parameters. Only models in `FALLBACK_MODELS` get `fallbacks: "default"`; Claude Haiku 5.5 rejects fallback lists.
