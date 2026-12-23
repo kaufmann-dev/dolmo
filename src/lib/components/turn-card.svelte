@@ -76,7 +76,7 @@
 					<li
 						class={[
 							'flex items-start gap-3 rounded-2xl p-3 transition-colors motion-reduce:transition-none',
-							speaking ? 'bg-primary/20 ring-1 ring-primary/50' : 'bg-muted/60'
+							speaking ? 'bg-primary/20 ring-1 ring-primary-ink/50' : 'bg-muted/60'
 						]}
 					>
 						<div class="min-w-0 flex-1">
