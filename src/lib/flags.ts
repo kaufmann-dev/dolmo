@@ -1,10 +1,12 @@
 import flagEn from 'flag-icons/flags/4x3/gb.svg';
-import flagZh from 'flag-icons/flags/4x3/cn.svg';
+import flagZhHans from 'flag-icons/flags/4x3/cn.svg';
+import flagZhHant from 'flag-icons/flags/4x3/tw.svg';
 import flagEs from 'flag-icons/flags/4x3/es.svg';
 import flagFr from 'flag-icons/flags/4x3/fr.svg';
 import flagAr from 'flag-icons/flags/4x3/sa.svg';
 import flagRu from 'flag-icons/flags/4x3/ru.svg';
-import flagPt from 'flag-icons/flags/4x3/pt.svg';
+import flagPtBr from 'flag-icons/flags/4x3/br.svg';
+import flagPtPt from 'flag-icons/flags/4x3/pt.svg';
 import flagDe from 'flag-icons/flags/4x3/de.svg';
 import flagJa from 'flag-icons/flags/4x3/jp.svg';
 import flagHi from 'flag-icons/flags/4x3/in.svg';
@@ -34,10 +36,11 @@ import flagHu from 'flag-icons/flags/4x3/hu.svg';
 import flagFi from 'flag-icons/flags/4x3/fi.svg';
 import flagDa from 'flag-icons/flags/4x3/dk.svg';
 import flagNo from 'flag-icons/flags/4x3/no.svg';
-import flagYue from 'flag-icons/flags/4x3/hk.svg';
 import flagHa from 'flag-icons/flags/4x3/ng.svg';
 import flagAm from 'flag-icons/flags/4x3/et.svg';
 import flagZu from 'flag-icons/flags/4x3/za.svg';
+import flagRw from 'flag-icons/flags/4x3/rw.svg';
+import flagAk from 'flag-icons/flags/4x3/gh.svg';
 import flagTe from 'flag-icons/flags/4x3/in.svg';
 import flagMr from 'flag-icons/flags/4x3/in.svg';
 import flagPa from 'flag-icons/flags/4x3/in.svg';
@@ -45,6 +48,7 @@ import flagGu from 'flag-icons/flags/4x3/in.svg';
 import flagKn from 'flag-icons/flags/4x3/in.svg';
 import flagMl from 'flag-icons/flags/4x3/in.svg';
 import flagNe from 'flag-icons/flags/4x3/np.svg';
+import flagSi from 'flag-icons/flags/4x3/lk.svg';
 import flagBg from 'flag-icons/flags/4x3/bg.svg';
 import flagHr from 'flag-icons/flags/4x3/hr.svg';
 import flagSr from 'flag-icons/flags/4x3/rs.svg';
@@ -61,32 +65,17 @@ import flagUz from 'flag-icons/flags/4x3/uz.svg';
 import flagMn from 'flag-icons/flags/4x3/mn.svg';
 import flagIs from 'flag-icons/flags/4x3/is.svg';
 import flagMk from 'flag-icons/flags/4x3/mk.svg';
-import flagBs from 'flag-icons/flags/4x3/ba.svg';
+import flagSq from 'flag-icons/flags/4x3/al.svg';
 import flagBe from 'flag-icons/flags/4x3/by.svg';
 import flagCa from 'flag-icons/flags/4x3/es.svg';
 import flagGl from 'flag-icons/flags/4x3/es.svg';
-import flagAst from 'flag-icons/flags/4x3/es.svg';
-import flagOc from 'flag-icons/flags/4x3/fr.svg';
-import flagLb from 'flag-icons/flags/4x3/lu.svg';
-import flagMt from 'flag-icons/flags/4x3/mt.svg';
-import flagCy from 'flag-icons/flags/4x3/gb-wls.svg';
-import flagPs from 'flag-icons/flags/4x3/af.svg';
+import flagEu from 'flag-icons/flags/4x3/es-pv.svg';
 import flagSd from 'flag-icons/flags/4x3/pk.svg';
-import flagOr from 'flag-icons/flags/4x3/in.svg';
-import flagAs from 'flag-icons/flags/4x3/in.svg';
-import flagCeb from 'flag-icons/flags/4x3/ph.svg';
 import flagJv from 'flag-icons/flags/4x3/id.svg';
+import flagSu from 'flag-icons/flags/4x3/id.svg';
 import flagMy from 'flag-icons/flags/4x3/mm.svg';
+import flagKm from 'flag-icons/flags/4x3/kh.svg';
 import flagLo from 'flag-icons/flags/4x3/la.svg';
-import flagKy from 'flag-icons/flags/4x3/kg.svg';
-import flagTg from 'flag-icons/flags/4x3/tj.svg';
-import flagMi from 'flag-icons/flags/4x3/nz.svg';
-import flagLn from 'flag-icons/flags/4x3/cd.svg';
-import flagLg from 'flag-icons/flags/4x3/ug.svg';
-import flagSn from 'flag-icons/flags/4x3/zw.svg';
-import flagWo from 'flag-icons/flags/4x3/sn.svg';
-import flagFf from 'flag-icons/flags/4x3/sn.svg';
-import flagSo from 'flag-icons/flags/4x3/so.svg';
 import { isSupportedLanguage, type LanguageCode } from '#lib/languages.ts';
 
 /**
@@ -95,12 +84,14 @@ import { isSupportedLanguage, type LanguageCode } from '#lib/languages.ts';
  */
 export const LANGUAGE_FLAGS = {
 	en: flagEn,
-	zh: flagZh,
+	'zh-Hans': flagZhHans,
+	'zh-Hant': flagZhHant,
 	es: flagEs,
 	fr: flagFr,
 	ar: flagAr,
 	ru: flagRu,
-	pt: flagPt,
+	'pt-BR': flagPtBr,
+	'pt-PT': flagPtPt,
 	de: flagDe,
 	ja: flagJa,
 	hi: flagHi,
@@ -130,10 +121,11 @@ export const LANGUAGE_FLAGS = {
 	fi: flagFi,
 	da: flagDa,
 	no: flagNo,
-	yue: flagYue,
 	ha: flagHa,
 	am: flagAm,
 	zu: flagZu,
+	rw: flagRw,
+	ak: flagAk,
 	te: flagTe,
 	mr: flagMr,
 	pa: flagPa,
@@ -141,6 +133,7 @@ export const LANGUAGE_FLAGS = {
 	kn: flagKn,
 	ml: flagMl,
 	ne: flagNe,
+	si: flagSi,
 	bg: flagBg,
 	hr: flagHr,
 	sr: flagSr,
@@ -157,32 +150,17 @@ export const LANGUAGE_FLAGS = {
 	mn: flagMn,
 	is: flagIs,
 	mk: flagMk,
-	bs: flagBs,
+	sq: flagSq,
 	be: flagBe,
 	ca: flagCa,
 	gl: flagGl,
-	ast: flagAst,
-	oc: flagOc,
-	lb: flagLb,
-	mt: flagMt,
-	cy: flagCy,
-	ps: flagPs,
+	eu: flagEu,
 	sd: flagSd,
-	or: flagOr,
-	as: flagAs,
-	ceb: flagCeb,
 	jv: flagJv,
+	su: flagSu,
 	my: flagMy,
-	lo: flagLo,
-	ky: flagKy,
-	tg: flagTg,
-	mi: flagMi,
-	ln: flagLn,
-	lg: flagLg,
-	sn: flagSn,
-	wo: flagWo,
-	ff: flagFf,
-	so: flagSo
+	km: flagKm,
+	lo: flagLo
 } satisfies Record<LanguageCode, string>;
 
 /** Flag URL for a language code; undefined for codes outside the session list. */

@@ -15,6 +15,13 @@
       "when": 1794168748919,
       "tag": "0001_pinned_language",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798197874384,
+      "tag": "0002_gemini_language_codes",
+      "breakpoints": true
     }
   ]
 }
