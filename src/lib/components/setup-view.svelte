@@ -129,9 +129,9 @@
 	</div>
 
 	<div
-		class="shrink-0 border-t bg-background/90 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur"
+		class="shrink-0 border-t bg-background/90 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur"
 	>
-		<div class="mx-auto flex w-full max-w-2xl flex-col gap-3">
+		<div class="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4">
 			{#if pins.editing}
 				<p class="truncate text-center text-sm text-muted-foreground tabular-nums">
 					Tap languages to pin them · {pins.codes.length} of {MAX_PINNED_LANGUAGES} pinned

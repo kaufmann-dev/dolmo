@@ -90,9 +90,9 @@
 	</div>
 
 	<div
-		class="shrink-0 border-t bg-background/90 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur"
+		class="shrink-0 border-t bg-background/90 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur"
 	>
-		<div class="mx-auto grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-2">
+		<div class="mx-auto grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4">
 			<div class="justify-self-start">
 				{#if interpreter.status === 'speaking'}
 					<Button
