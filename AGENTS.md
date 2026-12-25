@@ -39,7 +39,7 @@ pnpm drizzle-kit migrate     # Execute migrations
 - **Flags**: `flag-icons` SVGs, each imported individually in `src/lib/flags.ts` so only the session languages are bundled
 - **Database**: Drizzle with PostgreSQL
 - **Auth**: Better Auth with the `genericOAuth` OIDC plugin
-- **AI and speech**: `@anthropic-ai/sdk` (Claude), `@elevenlabs/elevenlabs-js` (server), `@elevenlabs/client` (browser Scribe realtime)
+- **Live translation**: `@google/genai` (Gemini 4 Live Translate, server and browser), `@ricky0123/vad-web` (speech detection in the browser)
 - **Forms**: SvelteKit remote functions (`form`) and Zod
 - **Email**: Resend and `better-svelte-email`
 - **i18n**: Paraglide
@@ -271,12 +271,13 @@ For Coolify and Railpack:
 
 ## Dolmo Pipeline
 
-- Flow per turn: Scribe v2 Realtime in the browser (`#lib/translation-session.svelte.ts`) → remote command `decideTurn` (`#lib/translate.remote.ts`) → Claude in `#lib/server/anthropic.ts` → `validateDecision` → `POST /api/speech` (ElevenLabs Eleven v4 Turbo) → playback in `#lib/audio/player.ts`.
-- Push-to-listen mode: `ClipRecorder` (`#lib/audio/clip-recorder.ts`) records while the button is held → `POST /api/transcribe` (Scribe v2 batch, language auto-detected) → `decideTurn` with `pushToListen: true` (translate only; `repeat` and `clarify` are rejected by `validateDecision`) → the same queued speech path. The button is disabled while Dolmo translates or speaks. Holding Space anywhere on the page does the same as holding the button; `listen-button.svelte` captures it on `window`, so Space never activates other controls during a push-to-listen session (Enter does).
-- API keys stay on the server. The browser only receives single-use Scribe tokens from `transcriptionToken`.
-- Import `@elevenlabs/client` dynamically, as `#connect` does; it is browser-only and must not load during server rendering.
-- Keep the session half-duplex: mute the Scribe connection for the whole playback plus `MIC_TAIL_MS`, so Dolmo never transcribes its own voice. Run every utterance and replay through the session queue; never play audio outside it.
-- `TurnDecision` in `#lib/turn.ts` is the structured output schema. Keep it free of length or format constraints and enforce rules in `validateDecision`. When you change the prompt's rules or the decision kinds, update `validateDecision` and `turn-validation.test.ts` together.
-- Keep pure session rules (history, speech items, waiting for the speaker) in `#lib/session-logic.ts` with unit tests in `src/lib/session-logic.test.ts`.
-- `SUPPORTED_LANGUAGES` must stay within the languages of the TTS model (`TTS_MODEL` in `#lib/server/elevenlabs.ts`).
-- Every model in `MODEL_IDS` must accept every value in `EFFORTS`. Send no `thinking` or sampling parameters. Only models in `FALLBACK_MODELS` get `fallbacks: "default"`; Claude Haiku 5.5 rejects fallback lists.
+- Flow per turn: `Microphone` (`#lib/audio/microphone.ts`) → `Interpreter` (`#lib/interpreter.svelte.ts`) → one `Translator` per selected language (`#lib/translator.ts`) → Gemini, straight from the browser (`#lib/live-connection.ts`) → `Player` (`#lib/audio/player.ts`).
+- The API key stays on the server. The browser gets single-use tokens from `liveToken` (`#lib/live.remote.ts`). They lock the whole connection setup, so change the setup in `#lib/server/gemini.ts`, not in the browser.
+- A connection has one target language and stays silent when it hears that language. Never ask the user which language is spoken.
+- Both turn modes share everything except what starts and ends a turn: the button (`press`, `release`) or speech detection (`speechStart`, `speechEnd`).
+- Dolmo speaks only after the speaker has finished. In hands-free mode the microphone stays paused during playback plus `ECHO_TAIL_MS`; otherwise one language's translation would be translated back into the others.
+- Gemini documents no message for the end of a translation. `QUIET_MS` in `#lib/translator.ts` stands in for it and has not been measured against the real API yet.
+- Gemini closes connections after 120 idle seconds and after 60 minutes. Do not keep them alive: `Translator` opens a new one when the next turn starts.
+- Keep the choice of what to play next in `#lib/playback-order.ts`. `Interpreter` takes its devices as a constructor argument, so test it with fakes as in `src/lib/interpreter.test.ts`.
+- Import `@google/genai` (in the browser) and `@ricky0123/vad-web` dynamically; they are large, and the latter is browser-only. `vite.config.ts` copies the files that speech detection loads by URL to `/vad/`.
+- `SUPPORTED_LANGUAGES` must stay within the target languages of Gemini 4 Live Translate and use its codes.

@@ -6,13 +6,12 @@
 
 Dolmo is a live voice interpreter for people who do not share a language. Put one device on the
 table, select the spoken languages, and Dolmo speaks each translation aloud in the other
-languages (89 available; conversations live only in the open browser tab).
+languages (78 available; conversations live only in the open browser tab).
 
 ## Run Locally
 
-You need Node 26, pnpm 12, Podman, an Anthropic API key, an ElevenLabs API key with Speech to
-Text and Text to Speech access, and an OIDC client for sign-in (see
-[Authentication Setup](#authentication-setup)).
+You need Node 26, pnpm 12, Podman, a [Gemini API key](https://aistudio.google.com/apikey), and an
+OIDC client for sign-in (see [Authentication Setup](#authentication-setup)).
 
 1. Install dependencies:
 
@@ -50,38 +49,36 @@ Text and Text to Speech access, and an OIDC client for sign-in (see
 ## Using Dolmo
 
 - **Languages**: Tap the flags of spoken languages (24 tiles shown initially; **Load more…**
-  reveals all 89). Use **Pin** to keep up to 24 languages at the top of your account's list;
+  reveals all 78). Use **Pin** to keep up to 24 languages at the top of your account's list;
   numbers show playback order, and languages lock while a conversation runs.
-- **Claude settings**: Open **Claude settings** on the setup screen to pick Opus 5.5, Sonnet 5.5,
-  or Haiku 5.5 and an effort from `low` to `max`. Lower effort and smaller models answer faster;
-  each turn displays Claude and voice latency.
-- **Any spoken language**: Dolmo detects each speaker's language automatically, even if it is not
-  selected, and translates into every selected language.
-- **Conversation mode**: Listens continuously and ends a turn after about 1.5 seconds of silence
-  (waiting up to 5 seconds if someone is still talking). Mutes the microphone while speaking;
-  **Skip** cuts playback short and **Stop** returns to setup.
-- **Push to listen**: Stays quiet until you hold the button (or **Space** on a computer), then
-  translates the recorded clip. Useful in noisy places like a car; disabled while Dolmo translates
-  or speaks.
-- **Asking Dolmo**: Questions aimed at Dolmo ("what did he say?" or "what does that word mean?")
-  are answered or replayed only in your language. Questions aimed at another person are translated
-  as usual.
-- **Replay and filtering**: Use the play button next to any translation to replay it. ElevenLabs
-  filters coughs, filler words, and non-speech before Claude sees them.
+- **Any spoken language**: Dolmo recognizes the spoken language itself, even if it is not selected,
+  and translates into every other selected language.
+- **Hold to talk**: Hold the button (or **Space** on a computer) while you speak and let go to hear
+  the translation. Holding it while Dolmo speaks interrupts Dolmo.
+- **Hands-free**: Dolmo listens all the time and translates after a pause of about 1.4 seconds. The
+  microphone is off while Dolmo speaks.
+- **Voice**: **Speaker's own** copies the voice of whoever is speaking; get everyone's consent where
+  the law requires it. **One voice** speaks every translation in the same preset voice.
+- **During a conversation**: Text appears while someone speaks. **Skip** cuts Dolmo short, the play
+  button repeats a translation, and **Stop** ends the conversation and discards it.
 
 ## How It Works
 
-Each turn passes through three services:
+[Gemini 4 Live Translate](https://aistudio.google.com/docs/live-api/live-translate) hears speech and
+returns translated speech and text over one connection, already while the person is speaking.
 
-1. **Listening**: The browser streams the microphone to ElevenLabs Scribe v2 Realtime using a
-   single-use server token (or records a clip for `/api/transcribe` in push-to-listen mode). API
-   keys stay on the server.
-2. **Deciding**: The server sends the utterance, session languages, and last 30 turns to Claude,
-   which returns a validated decision (`translate`, `repeat`, `clarify`, or `ignore`; push-to-listen
-   only translates). Opus 5.5 and Sonnet 5.5 use Anthropic's server-side refusal fallback;
-   Haiku 5.5 shows an error on declined turns so they can be retried.
-3. **Speaking**: The server synthesizes each output with ElevenLabs Eleven v4 Turbo, and the
-   browser plays them sequentially and keeps the audio for replays.
+1. **Listening**: The browser records a turn, from pressing to releasing the button or from the
+   first word to the pause. Speech detection runs in the browser, so only speech is sent.
+2. **Translating**: The browser streams the turn to one Gemini connection per selected language,
+   opened with a single-use token from the server. The API key stays on the server. The connection
+   for the spoken language stays silent.
+3. **Speaking**: After the turn, the browser plays the translations one after another and keeps them
+   for replays.
+
+Gemini bills every connection for the speech it hears and for the speech it returns. At the
+[prices](https://aistudio.google.com/docs/pricing#gemini-4-live-translate) of December 2026, one
+minute of speech costs about $0.04 with two languages and $0.08 with three. On the free tier, Google
+may use the audio to improve its products.
 
 ## Configuration
 
@@ -89,8 +86,7 @@ All variables are required. Copy `.env.example` to `.env` for local development.
 
 | Variable             | Purpose                                                                                                                          |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`  | Anthropic API key for Claude.                                                                                                    |
-| `ELEVENLABS_API_KEY` | ElevenLabs API key with Speech to Text and Text to Speech access.                                                                |
+| `GEMINI_API_KEY`     | Gemini API key for live translation.                                                                                             |
 | `DATABASE_URL`       | PostgreSQL connection string for sign-in sessions and pinned languages.                                                          |
 | `ORIGIN`             | Public base URL of the app, e.g. `http://localhost:5173`.                                                                        |
 | `BETTER_AUTH_SECRET` | High-entropy secret (at least 32 characters) that signs sessions.                                                                |
@@ -129,8 +125,7 @@ as **Available during build**, because the build validates them:
 - `BETTER_AUTH_SECRET`: high-entropy session secret
 - `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`: the OIDC client (see
   [Authentication Setup](#authentication-setup))
-- `ANTHROPIC_API_KEY`: Anthropic API key
-- `ELEVENLABS_API_KEY`: ElevenLabs API key with Speech to Text and Text to Speech access
+- `GEMINI_API_KEY`: Gemini API key
 - `PROTOCOL_HEADER`: `x-forwarded-proto` and `HOST_HEADER`: `x-forwarded-host`, so the Node
   server sees the public HTTPS URL behind Coolify's proxy
 
