@@ -1,8 +1,17 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { viteStaticCopy } from 'vite-plugin-static-copy';
+
+// Speech detection loads its audio worklet, model and WebAssembly runtime by URL (`/vad/`).
+const vadDist = path.dirname(createRequire(import.meta.url).resolve('@ricky0123/vad-web'));
+const onnxDist = path.dirname(
+	createRequire(path.join(vadDist, 'index.js')).resolve('onnxruntime-web/wasm')
+);
 
 export default defineConfig({
 	plugins: [
@@ -22,6 +31,14 @@ export default defineConfig({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
 			emitTsDeclarations: true
+		}),
+
+		viteStaticCopy({
+			targets: [
+				`${vadDist}/vad.worklet.bundle.min.js`,
+				`${vadDist}/silero_vad_v6.onnx`,
+				`${onnxDist}/ort-wasm-simd-threaded.{mjs,wasm}`
+			].map((src) => ({ src, dest: 'vad', rename: { stripBase: true } }))
 		})
 	],
 	test: {

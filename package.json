@@ -67,13 +67,13 @@
 		"typescript-eslint": "^8.75.0",
 		"vaul-svelte": "1.0.0-next.7",
 		"vite": "^8.4.2",
+		"vite-plugin-static-copy": "^4.1.1",
 		"vitest": "^5.1.2"
 	},
 	"dependencies": {
-		"@anthropic-ai/sdk": "^1.20.0",
-		"@elevenlabs/client": "^1.42.0",
-		"@elevenlabs/elevenlabs-js": "^2.82.0",
+		"@google/genai": "^3.12.0",
 		"@lucide/svelte": "^1.91.0",
+		"@ricky0123/vad-web": "0.0.31",
 		"better-svelte-email": "^2.4.0",
 		"flag-icons": "7.8.0",
 		"mode-watcher": "^1.1.0",

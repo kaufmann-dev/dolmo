@@ -3,4 +3,5 @@ packages:
 strictDepBuilds: false
 allowBuilds:
   esbuild: true
+  protobufjs: false
 engineStrict: true

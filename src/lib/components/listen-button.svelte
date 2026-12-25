@@ -1,29 +1,29 @@
 <script lang="ts">
 	import ListeningOrb from '#lib/components/listening-orb.svelte';
 	import { Kbd } from '#lib/components/ui/kbd/index.js';
-	import type { SessionStatus, TranslationSession } from '#lib/translation-session.svelte.ts';
+	import type { Interpreter, Status } from '#lib/interpreter.svelte.ts';
 
-	let { session }: { session: TranslationSession } = $props();
+	let { interpreter }: { interpreter: Interpreter } = $props();
 
-	const labels: Partial<Record<SessionStatus, string>> = {
-		listening: 'Hold to listen',
-		recording: 'Release to translate',
-		thinking: 'Translating',
-		speaking: 'Speaking'
+	const labels: Record<Status, string> = {
+		idle: '',
+		starting: 'Starting',
+		ready: 'Hold to talk',
+		hearing: 'Let go to translate',
+		translating: 'Translating',
+		speaking: 'Hold to interrupt'
 	};
 
-	const label = $derived(labels[session.status] ?? '');
-	const ready = $derived(session.status === 'listening' || session.status === 'recording');
-
 	function press() {
-		if (session.status === 'listening') navigator.vibrate?.(15);
-		session.beginListening();
+		if (interpreter.status === 'starting') return;
+		navigator.vibrate?.(15);
+		interpreter.press();
 	}
 
 	function release() {
-		if (session.status !== 'recording') return;
+		if (interpreter.status !== 'hearing') return;
 		navigator.vibrate?.(15);
-		void session.endListening();
+		interpreter.release();
 	}
 
 	// Space works anywhere on the page. Capturing it before any other control sees it keeps a
@@ -53,10 +53,10 @@
 <div class="flex flex-col items-center gap-2">
 	<button
 		type="button"
-		aria-label="Push to listen"
+		aria-label="Hold to talk"
 		aria-keyshortcuts="Space"
-		aria-pressed={session.status === 'recording'}
-		disabled={!ready}
+		aria-pressed={interpreter.status === 'hearing'}
+		disabled={interpreter.status === 'starting'}
 		class="grid size-28 touch-none place-items-center rounded-full outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
 		onpointerdown={(event) => {
 			event.currentTarget.setPointerCapture(event.pointerId);
@@ -75,11 +75,13 @@
 			if (event.key === 'Enter') release();
 		}}
 	>
-		<ListeningOrb status={session.status} />
+		<ListeningOrb status={interpreter.status} />
 	</button>
 	<div class="flex items-center gap-2">
-		<p class="text-center text-sm font-medium whitespace-nowrap" aria-live="polite">{label}</p>
-		{#if session.status === 'listening'}
+		<p class="text-center text-sm font-medium whitespace-nowrap" aria-live="polite">
+			{labels[interpreter.status]}
+		</p>
+		{#if interpreter.status === 'ready'}
 			<Kbd class="hidden pointer-fine:inline-flex" aria-hidden="true">Space</Kbd>
 		{/if}
 	</div>

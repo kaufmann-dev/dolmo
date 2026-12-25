@@ -1,103 +1,90 @@
-import { resolve } from '$app/paths';
+import { OUTPUT_SAMPLE_RATE } from '#lib/audio/pcm.ts';
 
-export type SpeechItem = { key: string; text: string; language: string };
+/** Head start for the first chunk, so scheduling never falls behind the audio clock. */
+const LEAD_SECONDS = 0.05;
 
-async function synthesize(text: string, language: string): Promise<ArrayBuffer> {
-	const response = await fetch(resolve('/api/speech'), {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ text, language })
-	});
-	if (!response.ok) {
-		const body: { message?: string } | null = await response.json().catch(() => null);
-		throw new Error(body?.message ?? `Speech request failed (${response.status}).`);
+/** One spoken translation. It can be played while its audio is still arriving, and replayed. */
+export class Clip {
+	readonly chunks: Float32Array<ArrayBuffer>[] = [];
+	/** Called after a chunk is added and when the clip is finished. */
+	onChange: (() => void) | null = null;
+	#finished = false;
+
+	get finished(): boolean {
+		return this.#finished;
 	}
-	return response.arrayBuffer();
+
+	add(samples: Float32Array<ArrayBuffer>): void {
+		if (samples.length === 0) return;
+		this.chunks.push(samples);
+		this.onChange?.();
+	}
+
+	finish(): void {
+		this.#finished = true;
+		this.onChange?.();
+	}
+
+	/** More audio follows after all, because the speaker went on. */
+	reopen(): void {
+		this.#finished = false;
+	}
 }
 
-/**
- * Plays synthesized speech through one AudioContext. Create it from a click handler so the
- * browser allows playback. Decoded audio is kept per key, so a repeat replays the exact
- * audio heard before without another TTS request.
- */
-export class SpeechPlayer {
-	#context = new AudioContext();
-	#buffers = new Map<string, Promise<AudioBuffer>>();
-	#source: AudioBufferSourceNode | null = null;
-	#cancelled = false;
+/** Plays one clip at a time, without gaps between its chunks. */
+export class Player {
+	readonly #context: AudioContext;
+	#stop: (() => void) | null = null;
 
-	resume(): Promise<void> {
-		return this.#context.resume();
+	constructor(context: AudioContext) {
+		this.#context = context;
 	}
 
-	#load(item: SpeechItem): Promise<AudioBuffer> {
-		let buffer = this.#buffers.get(item.key);
-		if (!buffer) {
-			buffer = synthesize(item.text, item.language).then((data) =>
-				this.#context.decodeAudioData(data)
-			);
-			// Forget failures so a later replay can try again.
-			buffer.catch(() => this.#buffers.delete(item.key));
-			this.#buffers.set(item.key, buffer);
-		}
-		return buffer;
-	}
-
-	/** Starts synthesis for items that will be played soon, so playback can begin without waiting. */
-	prefetch(items: SpeechItem[]): void {
-		for (const item of items) this.#load(item).catch(() => {});
-	}
-
-	/**
-	 * Fetches every item in parallel and plays them one after another. Resolves when playback
-	 * finishes or `stop()` is called. Items that fail to load are reported and skipped.
-	 */
-	async play(
-		items: SpeechItem[],
-		onPlaying: (key: string | null) => void,
-		onError: (item: SpeechItem, error: unknown) => void
-	): Promise<void> {
-		this.#cancelled = false;
-		const buffers = items.map((item) => this.#load(item));
-		for (const [index, item] of items.entries()) {
-			let buffer: AudioBuffer;
-			try {
-				buffer = await buffers[index];
-			} catch (error) {
-				onError(item, error);
-				continue;
-			}
-			if (this.#cancelled) break;
-			onPlaying(item.key);
-			await this.#playBuffer(buffer);
-			if (this.#cancelled) break;
-		}
-		onPlaying(null);
-	}
-
-	#playBuffer(buffer: AudioBuffer): Promise<void> {
+	/** Resolves when the clip has finished and was heard to the end, or when playback is stopped. */
+	play(clip: Clip): Promise<void> {
+		this.stop();
 		return new Promise((done) => {
-			const source = this.#context.createBufferSource();
-			source.buffer = buffer;
-			source.connect(this.#context.destination);
-			source.onended = () => {
-				this.#source = null;
+			const sources = new Set<AudioBufferSourceNode>();
+			let scheduled = 0;
+			let nextStart = 0;
+
+			const end = () => {
+				clip.onChange = null;
+				this.#stop = null;
+				for (const source of sources) {
+					source.onended = null;
+					source.stop();
+				}
 				done();
 			};
-			this.#source = source;
-			source.start();
+
+			const schedule = () => {
+				for (; scheduled < clip.chunks.length; scheduled++) {
+					const samples = clip.chunks[scheduled];
+					const buffer = this.#context.createBuffer(1, samples.length, OUTPUT_SAMPLE_RATE);
+					buffer.copyToChannel(samples, 0);
+					const source = this.#context.createBufferSource();
+					source.buffer = buffer;
+					source.connect(this.#context.destination);
+					source.onended = () => {
+						sources.delete(source);
+						if (sources.size === 0 && clip.finished) end();
+					};
+					nextStart = Math.max(nextStart, this.#context.currentTime + LEAD_SECONDS);
+					source.start(nextStart);
+					nextStart += buffer.duration;
+					sources.add(source);
+				}
+				if (sources.size === 0 && clip.finished) end();
+			};
+
+			this.#stop = end;
+			clip.onChange = schedule;
+			schedule();
 		});
 	}
 
-	/** Stops the current playback sequence. */
 	stop(): void {
-		this.#cancelled = true;
-		this.#source?.stop();
-	}
-
-	/** Stops playback and forgets cached audio, so a new conversation never replays an old one. */
-	clear(): void {
-		this.stop();
-		this.#buffers.clear();
+		this.#stop?.();
 	}
 }

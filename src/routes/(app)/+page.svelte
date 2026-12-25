@@ -5,12 +5,12 @@
 	import SetupView from '#lib/components/setup-view.svelte';
 	import { LanguagePins } from '#lib/language-pins.svelte.ts';
 	import { savePinnedLanguages } from '#lib/pins.remote.ts';
-	import { TranslationSession } from '#lib/translation-session.svelte.ts';
+	import { Interpreter } from '#lib/interpreter.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const session = new TranslationSession((message) => toast.error(message));
+	const interpreter = new Interpreter((message) => toast.error(message));
 	// Pins load once; after that the browser owns the list and saves every change.
 	const pins = new LanguagePins(
 		untrack(() => data.pinnedLanguages),
@@ -19,8 +19,8 @@
 	);
 </script>
 
-{#if session.running}
-	<LiveView {session} />
+{#if interpreter.running}
+	<LiveView {interpreter} />
 {:else}
-	<SetupView {session} {pins} />
+	<SetupView {interpreter} {pins} />
 {/if}

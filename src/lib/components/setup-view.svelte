@@ -1,27 +1,79 @@
 <script lang="ts">
+	import AudioLinesIcon from '@lucide/svelte/icons/audio-lines';
 	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import HandIcon from '@lucide/svelte/icons/hand';
 	import MicIcon from '@lucide/svelte/icons/mic';
 	import PinIcon from '@lucide/svelte/icons/pin';
+	import UsersIcon from '@lucide/svelte/icons/users';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import LanguageGrid from '#lib/components/language-grid.svelte';
+	import type { Interpreter } from '#lib/interpreter.svelte.ts';
 	import type { LanguagePins } from '#lib/language-pins.svelte.ts';
 	import { languageName, MAX_PINNED_LANGUAGES } from '#lib/languages.ts';
-	import { EFFORTS, MODEL_IDS, MODEL_LABELS } from '#lib/models.ts';
-	import type { TranslationSession } from '#lib/translation-session.svelte.ts';
 
-	let { session, pins }: { session: TranslationSession; pins: LanguagePins } = $props();
+	let { interpreter, pins }: { interpreter: Interpreter; pins: LanguagePins } = $props();
 
-	let settingsOpen = $state(false);
+	const modes = [
+		{
+			value: 'hold',
+			label: 'Hold to talk',
+			icon: HandIcon,
+			hint: 'Hold the button while you speak. Dolmo translates when you let go.'
+		},
+		{
+			value: 'hands-free',
+			label: 'Hands-free',
+			icon: MicIcon,
+			hint: 'Dolmo listens all the time and translates when the speaker pauses.'
+		}
+	] as const;
 
-	const ready = $derived(session.languages.length >= 2);
-	const summary = $derived(session.languages.map((code) => languageName(code)).join(', '));
+	const voices = [
+		{
+			value: 'speaker',
+			label: 'Speaker’s own',
+			icon: UsersIcon,
+			hint: 'Translations copy the voice of whoever is speaking. Make sure everyone agrees.'
+		},
+		{
+			value: 'fixed',
+			label: 'One voice',
+			icon: AudioLinesIcon,
+			hint: 'Every translation is spoken in the same voice.'
+		}
+	] as const;
+
+	const ready = $derived(interpreter.languages.length >= 2);
+	const summary = $derived(interpreter.languages.map((code) => languageName(code)).join(', '));
 </script>
+
+{#snippet choice<T extends string>(
+	title: string,
+	options: readonly { value: T; label: string; icon: typeof MicIcon; hint: string }[],
+	selected: T,
+	select: (value: T) => void
+)}
+	<div class="flex flex-col gap-3">
+		<h2 class="text-sm font-medium text-muted-foreground">{title}</h2>
+		<div class="grid grid-cols-2 gap-2" role="group" aria-label={title}>
+			{#each options as option (option.value)}
+				<Button
+					variant={selected === option.value ? 'default' : 'outline'}
+					class="h-11 gap-2 rounded-2xl"
+					aria-pressed={selected === option.value}
+					onclick={() => select(option.value)}
+				>
+					<option.icon class="size-4" />
+					{option.label}
+				</Button>
+			{/each}
+		</div>
+		<p class="text-sm text-muted-foreground">
+			{options.find((option) => option.value === selected)?.hint}
+		</p>
+	</div>
+{/snippet}
 
 <section class="flex min-h-0 flex-1 flex-col" aria-label="Set up the conversation">
 	<div class="min-h-0 flex-1 overflow-y-auto">
@@ -33,34 +85,13 @@
 				</p>
 			</div>
 
-			<div class="flex flex-col gap-3">
-				<h2 class="text-sm font-medium text-muted-foreground">How people talk</h2>
-				<div class="grid grid-cols-2 gap-2" role="group" aria-label="How people talk">
-					<Button
-						variant={session.mode === 'conversation' ? 'default' : 'outline'}
-						class="h-11 gap-2 rounded-2xl"
-						aria-pressed={session.mode === 'conversation'}
-						onclick={() => (session.mode = 'conversation')}
-					>
-						<MicIcon class="size-4" />
-						Conversation
-					</Button>
-					<Button
-						variant={session.mode === 'push-to-listen' ? 'default' : 'outline'}
-						class="h-11 gap-2 rounded-2xl"
-						aria-pressed={session.mode === 'push-to-listen'}
-						onclick={() => (session.mode = 'push-to-listen')}
-					>
-						<HandIcon class="size-4" />
-						Push to listen
-					</Button>
-				</div>
-				<p class="text-sm text-muted-foreground">
-					{session.mode === 'push-to-listen'
-						? 'Dolmo stays quiet until you hold the button, then translates what is said while you hold it.'
-						: 'Dolmo listens all the time and translates everyone.'}
-				</p>
-			</div>
+			{@render choice(
+				'How people talk',
+				modes,
+				interpreter.mode,
+				(mode) => (interpreter.mode = mode)
+			)}
+			{@render choice('Voice', voices, interpreter.voice, (voice) => (interpreter.voice = voice))}
 
 			<div class="flex flex-col gap-3">
 				<div class="flex min-h-7 items-center justify-between gap-3">
@@ -68,7 +99,7 @@
 					{#if !pins.editing}
 						<div class="flex items-center gap-3">
 							<p class="text-sm text-muted-foreground tabular-nums">
-								{session.languages.length} selected
+								{interpreter.languages.length} selected
 							</p>
 							<Button
 								variant="ghost"
@@ -82,48 +113,18 @@
 						</div>
 					{/if}
 				</div>
-				<LanguageGrid bind:selected={session.languages} {pins} />
+				<LanguageGrid
+					bind:selected={
+						() => interpreter.languages, (languages) => (interpreter.languages = languages)
+					}
+					{pins}
+				/>
 				<p class="text-xs text-muted-foreground">
 					{pins.editing
 						? 'Pinned languages come first. Tap a pinned language to unpin it.'
 						: 'Numbers show the order translations are spoken in. Tap a selected language to remove it.'}
 				</p>
 			</div>
-
-			<Collapsible.Root bind:open={settingsOpen} class="flex flex-col">
-				<Collapsible.Trigger
-					class="flex h-12 w-full items-center justify-between rounded-2xl border bg-card px-4 text-sm font-medium"
-				>
-					Claude settings
-					<ChevronDownIcon
-						class={[
-							'size-4 text-muted-foreground transition-transform motion-reduce:transition-none',
-							settingsOpen && 'rotate-180'
-						]}
-					/>
-				</Collapsible.Trigger>
-				<Collapsible.Content class="grid grid-cols-2 gap-4 rounded-b-2xl px-4 pt-4 pb-1">
-					<div class="flex flex-col gap-2">
-						<Label for="model">Model</Label>
-						<NativeSelect.Root id="model" class="w-full" bind:value={session.model}>
-							{#each MODEL_IDS as id (id)}
-								<NativeSelect.Option value={id}>{MODEL_LABELS[id]}</NativeSelect.Option>
-							{/each}
-						</NativeSelect.Root>
-					</div>
-					<div class="flex flex-col gap-2">
-						<Label for="effort">Effort</Label>
-						<NativeSelect.Root id="effort" class="w-full" bind:value={session.effort}>
-							{#each EFFORTS as effort (effort)}
-								<NativeSelect.Option value={effort}>{effort}</NativeSelect.Option>
-							{/each}
-						</NativeSelect.Root>
-					</div>
-					<p class="col-span-2 text-xs text-muted-foreground">
-						Lower effort and smaller models answer faster. Changes apply from the next turn.
-					</p>
-				</Collapsible.Content>
-			</Collapsible.Root>
 		</div>
 	</div>
 
@@ -147,17 +148,17 @@
 				<p class="truncate text-center text-sm text-muted-foreground">
 					{ready ? summary : 'Pick at least two languages to start.'}
 				</p>
-				{#if session.startError}
+				{#if interpreter.startError}
 					<Alert.Root variant="destructive">
 						<Alert.Title>Dolmo could not start</Alert.Title>
-						<Alert.Description>{session.startError}</Alert.Description>
+						<Alert.Description>{interpreter.startError}</Alert.Description>
 					</Alert.Root>
 				{/if}
 				<Button
 					size="lg"
 					class="h-14 w-full rounded-2xl text-base"
 					disabled={!ready}
-					onclick={() => session.start()}
+					onclick={() => interpreter.start()}
 				>
 					<MicIcon class="size-5" />
 					Start conversation

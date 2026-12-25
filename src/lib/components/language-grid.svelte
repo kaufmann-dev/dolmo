@@ -66,13 +66,13 @@
 					variant="outline"
 					title={languageName(code)}
 					aria-label={pins.editing ? `Pin ${languageName(code)}` : languageName(code)}
-					class="relative flex h-auto min-h-18 w-full flex-col gap-1.5 rounded-2xl px-1 py-2.5 aria-pressed:border-primary-ink aria-pressed:bg-primary/15"
+					class="relative flex h-auto min-h-18 w-full flex-col gap-1.5 rounded-2xl px-0.5 py-2.5 aria-pressed:border-primary-ink aria-pressed:bg-primary/15"
 					disabled={pins.editing && !isPinned && pins.full}
 					pressed={pins.editing ? isPinned : position > 0}
 					onPressedChange={(pressed) => (pins.editing ? pins.toggle(code) : toggle(code, pressed))}
 				>
 					<LanguageFlag {code} class="w-8" />
-					<span class="max-w-full truncate text-xs font-semibold tracking-wide">
+					<span class="line-clamp-2 max-w-full text-xs font-semibold text-balance break-words">
 						{languageName(code)}
 					</span>
 					{#if pins.editing ? isPinned : position > 0}
