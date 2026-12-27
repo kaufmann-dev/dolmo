@@ -70,8 +70,9 @@ returns translated speech and text over one connection, already while the person
 1. **Listening**: The browser records a turn, from pressing to releasing the button or from the
    first word to the pause. Speech detection runs in the browser, so only speech is sent.
 2. **Translating**: The browser streams the turn to one Gemini connection per selected language,
-   opened with a single-use token from the server. The API key stays on the server. The connection
-   for the spoken language stays silent.
+   opened with a single-use token from the server. The API key stays on the server. Each connection
+   leaves out what is already in its language, so if someone switches languages within a turn, it
+   translates only the other part.
 3. **Speaking**: After the turn, the browser plays the translations one after another and keeps them
    for replays.
 
