@@ -26,17 +26,17 @@ OIDC client for sign-in (see [Authentication Setup](#authentication-setup)).
 
    ```bash
    podman run \
-     --name postgres-sveltekit \
+     --name dolmo-postgres \
      --env POSTGRES_PASSWORD=postgres \
-     --publish 5432:5432 \
-     --volume postgres-sveltekit-data:/var/lib/postgresql/data \
+     --publish 5434:5432 \
+     --volume dolmo-postgres-data:/var/lib/postgresql \
      --detach \
      postgres:18-alpine
    pnpm drizzle-kit migrate
    ```
 
-   This matches `DATABASE_URL="postgres://postgres:postgres@localhost:5432/postgres"`. Restart the
-   existing container later with `podman start postgres-sveltekit`.
+   This matches `DATABASE_URL="postgres://postgres:postgres@localhost:5434/postgres"`. Restart the
+   existing container later with `podman start dolmo-postgres`.
 
 4. Start the app and open the URL Vite prints (normally `http://localhost:5173`):
 
