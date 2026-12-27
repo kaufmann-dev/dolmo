@@ -1,7 +1,7 @@
 import type { MicVAD } from '@ricky0123/vad-web';
 import { resolve } from '$app/paths';
 
-/** Frames of 32 ms sent together; Gemini recommends chunks of about 100 ms. */
+/** Frames of 32 ms sent together, about 0.1 s. */
 const FRAMES_PER_CHUNK = 3;
 /** Speech is detected slightly late, so this much audio from before is sent along (0.8 s). */
 const LEAD_IN_FRAMES = 25;
@@ -10,7 +10,8 @@ export type MicrophoneEvents = {
 	/** A chunk of 16 kHz speech, only between `startSending` and `stopSending`. */
 	audio: (samples: Float32Array) => void;
 	speechStart: () => void;
-	speechEnd: () => void;
+	/** Not `long`: most likely a noise, but it can also be a short "yes". */
+	speechEnd: (speech: { long: boolean }) => void;
 };
 
 /** The microphone was not available, most likely because access was denied. */
@@ -72,9 +73,8 @@ export class Microphone {
 				resumeStream: async (stream) => stream,
 				onFrameProcessed: (_, frame) => microphone.#handleFrame(frame),
 				onSpeechStart: events.speechStart,
-				onSpeechEnd: events.speechEnd,
-				// Speech too short for the library to call it speech can still be a "yes".
-				onVADMisfire: events.speechEnd
+				onSpeechEnd: () => events.speechEnd({ long: true }),
+				onVADMisfire: () => events.speechEnd({ long: false })
 			});
 		} catch (cause) {
 			microphone.#stopTracks();

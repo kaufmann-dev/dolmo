@@ -2,9 +2,11 @@ import { SvelteMap } from 'svelte/reactivity';
 import { Microphone, MicrophoneError, type MicrophoneEvents } from '#lib/audio/microphone.ts';
 import { Clip, Player } from '#lib/audio/player.ts';
 import type { LanguageCode } from '#lib/languages.ts';
-import type { Voice } from '#lib/live.ts';
 import { nextTrack, type Track } from '#lib/playback-order.ts';
-import { Translator, type TranslatorEvents } from '#lib/translator.ts';
+import type { SegmentEnd } from '#lib/scribe-connection.ts';
+import { Transcriber, type TranscriberEvents } from '#lib/transcriber.ts';
+import { MAX_CONTEXT_TURNS, type TranslationRequest } from '#lib/translation.ts';
+import { translate } from '#lib/translator.ts';
 
 /** Keeps sending briefly after the button is released, so the last syllable is not cut off. */
 const RELEASE_TAIL_MS = 250;
@@ -12,6 +14,11 @@ const RELEASE_TAIL_MS = 250;
 const MIN_PRESS_MS = 400;
 /** The microphone stays off this long after playback, so the end of Dolmo's voice is not heard. */
 const ECHO_TAIL_MS = 300;
+
+const DID_NOT_CATCH = {
+	hold: "Didn't catch that. Hold the button and try again.",
+	'hands-free': "Didn't catch that. Please say it again."
+};
 
 /**
  * `hold`: people hold a button while they speak. `hands-free`: Dolmo listens all the time and
@@ -31,7 +38,10 @@ export type Turn = {
 	translations: Translation[];
 };
 
-type ActiveTrack = Track & { language: LanguageCode; translation: Translation; clip: Clip };
+type ActiveTrack = Track & { language: LanguageCode; clip: Clip };
+
+/** The translations of one text into all languages. */
+type Job = { text: string; cancel: () => void; failed: boolean };
 
 export type InterpreterDevices = {
 	createContext: () => AudioContext;
@@ -40,31 +50,33 @@ export type InterpreterDevices = {
 		events: MicrophoneEvents
 	) => Promise<Pick<Microphone, 'startSending' | 'stopSending' | 'pause' | 'resume' | 'close'>>;
 	createPlayer: (context: AudioContext) => Pick<Player, 'play' | 'stop'>;
-	createTranslator: (
-		request: { language: LanguageCode; voice: Voice },
-		events: TranslatorEvents
-	) => Pick<Translator, 'send' | 'endTurn' | 'close'>;
+	createTranscriber: (
+		segmentEnd: SegmentEnd,
+		events: TranscriberEvents
+	) => Pick<Transcriber, 'begin' | 'resume' | 'send' | 'finish' | 'drop' | 'close'>;
+	translate: typeof translate;
 };
 
 const browserDevices: InterpreterDevices = {
 	createContext: () => new AudioContext(),
 	openMicrophone: (context, events) => Microphone.open(context, events),
 	createPlayer: (context) => new Player(context),
-	createTranslator: (request, events) => new Translator(request, events)
+	createTranscriber: (segmentEnd, events) => new Transcriber(segmentEnd, events),
+	translate
 };
 
 /**
- * One conversation on a shared device. During a turn, everything the microphone hears goes to one
- * translator per language. Translations are spoken after the speaker has finished, one language
- * after another. In hands-free mode the microphone is off while Dolmo speaks; otherwise one
- * language's translation would be translated back into the others.
+ * One conversation on a shared device. A turn is written down while someone speaks. Then one request
+ * per language translates it, already when the speaker has probably finished; if they go on, those
+ * translations are dropped. They are spoken after the turn, one language after another. In
+ * hands-free mode the microphone is off while Dolmo speaks; otherwise one language's translation
+ * would be translated back into the others.
  */
 export class Interpreter {
 	status = $state<Status>('idle');
 	turns = $state<Turn[]>([]);
 	languages = $state<LanguageCode[]>([]);
 	mode = $state<TurnMode>('hold');
-	voice = $state<Voice>('speaker');
 	/** The translation being spoken right now. */
 	speaking = $state.raw<{ turnId: number; language: LanguageCode } | null>(null);
 	/** Why the last start attempt failed, shown next to the Start button. */
@@ -75,14 +87,22 @@ export class Interpreter {
 	#context: AudioContext | null = null;
 	#player: ReturnType<InterpreterDevices['createPlayer']> | null = null;
 	#microphone: Awaited<ReturnType<InterpreterDevices['openMicrophone']>> | null = null;
-	#translators: Partial<Record<LanguageCode, ReturnType<InterpreterDevices['createTranslator']>>> =
-		{};
-	/** Languages of the turn in progress until all are settled, in the order they were selected. */
+	#transcriber: ReturnType<InterpreterDevices['createTranscriber']> | null = null;
+	/** Aborted when the conversation ends. */
+	#conversation = new AbortController();
+	/** The turn in progress, until its translations are spoken. */
+	#turn: Turn | null = null;
+	#job: Job | null = null;
+	/** Languages of the current job, in the order they were selected. */
 	#tracks: ActiveTrack[] = [];
 	/** Audio of every translation in this conversation, for replays. */
 	#clips = new SvelteMap<string, Clip>();
 	#turnCount = 0;
 	#pressedAt = 0;
+	/** Hands-free: speech detection hears someone right now. */
+	#talking = false;
+	/** Hands-free: what was heard last was long enough to be more than a noise. */
+	#spokeLong = false;
 	#releaseTimer: ReturnType<typeof setTimeout> | undefined;
 	#echoTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -103,6 +123,7 @@ export class Interpreter {
 		this.turns = [];
 		const context = this.#devices.createContext();
 		this.#context = context;
+		this.#conversation = new AbortController();
 		this.#player = this.#devices.createPlayer(context);
 
 		void context.resume();
@@ -110,17 +131,19 @@ export class Interpreter {
 		let microphone;
 		try {
 			microphone = await this.#devices.openMicrophone(context, {
-				audio: (samples) => {
-					// A translator that failed is left alone until the next turn.
-					for (const { language, translation } of this.#tracks) {
-						if (!translation.failed) this.#translators[language]?.send(samples);
-					}
-				},
+				audio: (samples) => this.#transcriber?.send(samples),
 				speechStart: () => {
-					if (this.mode === 'hands-free') this.#beginTurn();
+					if (this.mode !== 'hands-free') return;
+					this.#talking = true;
+					this.#beginTurn();
 				},
-				speechEnd: () => {
-					if (this.mode === 'hands-free') this.#endTurn();
+				speechEnd: ({ long }) => {
+					if (this.mode !== 'hands-free') return;
+					this.#talking = false;
+					this.#spokeLong = long;
+					if (this.status === 'hearing') this.#transcriber?.finish();
+					// Scribe noticed the end of the turn before.
+					else this.#microphone?.stopSending();
 				}
 			});
 		} catch (cause) {
@@ -140,12 +163,10 @@ export class Interpreter {
 		}
 
 		this.#microphone = microphone;
-		for (const language of this.languages) {
-			this.#translators[language] = this.#devices.createTranslator(
-				{ language, voice: this.voice },
-				this.#eventsFor(language)
-			);
-		}
+		this.#transcriber = this.#devices.createTranscriber(
+			this.mode === 'hold' ? 'manual' : 'automatic',
+			this.#transcriberEvents()
+		);
 		this.status = 'ready';
 	}
 
@@ -153,11 +174,15 @@ export class Interpreter {
 	stop(): void {
 		clearTimeout(this.#releaseTimer);
 		clearTimeout(this.#echoTimer);
+		this.#conversation.abort();
+		this.#turn = null;
+		this.#job = null;
 		this.#tracks = [];
+		this.#talking = false;
 		this.#player?.stop();
 		this.#player = null;
-		for (const translator of Object.values(this.#translators)) translator.close();
-		this.#translators = {};
+		this.#transcriber?.close();
+		this.#transcriber = null;
 		this.#microphone?.close();
 		this.#microphone = null;
 		void this.#context?.close();
@@ -182,19 +207,22 @@ export class Interpreter {
 		if (this.mode !== 'hold' || this.status !== 'hearing') return;
 		clearTimeout(this.#releaseTimer);
 		if (performance.now() - this.#pressedAt < MIN_PRESS_MS) {
-			this.#microphone?.stopSending();
-			this.#abandonTurn();
+			this.#finishTurn();
 			this.#onError('Hold the button while you speak.');
 			return;
 		}
-		this.#releaseTimer = setTimeout(() => this.#endTurn(), RELEASE_TAIL_MS);
+		this.#releaseTimer = setTimeout(() => {
+			this.#microphone?.stopSending();
+			this.status = 'translating';
+			this.#transcriber?.finish();
+		}, RELEASE_TAIL_MS);
 	}
 
 	/** Stops whatever Dolmo is saying, including the languages still to come. */
 	skip(): void {
 		if (this.status !== 'speaking') return;
-		if (this.#tracks.length > 0) {
-			this.#abandonTurn();
+		if (this.#turn) {
+			this.#finishTurn();
 			return;
 		}
 		// A replay: a new list of tracks tells `#play` that it was cut short.
@@ -220,32 +248,21 @@ export class Interpreter {
 	}
 
 	#beginTurn(): void {
-		// The last turn was only waiting for languages that will most likely stay silent.
-		if (this.status === 'ready' && this.#tracks.length > 0) this.#abandonTurn();
 		if (this.status === 'ready') {
+			// The last turn was only waiting for slow languages. They can still be replayed.
+			if (this.#turn) this.#finishTurn();
 			this.turns.push({
 				id: ++this.#turnCount,
 				original: '',
 				originalLanguage: null,
-				translations: this.languages.map((language) => ({ language, text: '', failed: false }))
+				translations: []
 			});
 			// Read back from the state, so that later changes to it are reactive.
-			const turn = this.turns[this.turns.length - 1];
-			this.#tracks = turn.translations.map((translation) => ({
-				language: translation.language,
-				translation,
-				clip: new Clip(),
-				audible: false,
-				settled: false,
-				played: false
-			}));
-		} else if (this.status === 'translating') {
+			this.#turn = this.turns[this.turns.length - 1];
+			this.#transcriber?.begin();
+		} else if (this.status === 'translating' || this.status === 'hearing') {
 			// The speaker goes on before Dolmo said anything: this is still the same turn.
-			for (const track of this.#tracks) {
-				if (track.translation.failed) continue;
-				track.settled = false;
-				track.clip.reopen();
-			}
+			this.#transcriber?.resume();
 		} else {
 			return;
 		}
@@ -253,17 +270,127 @@ export class Interpreter {
 		this.#microphone?.startSending({ leadIn: this.mode === 'hands-free' });
 	}
 
-	#endTurn(): void {
-		if (this.status !== 'hearing') return;
-		this.#microphone?.stopSending();
-		this.status = 'translating';
-		for (const translator of Object.values(this.#translators)) translator.endTurn();
-		this.#advance();
+	#transcriberEvents(): TranscriberEvents {
+		return {
+			heard: (text, language) => {
+				const turn = this.#turn;
+				if (!turn) return;
+				turn.original = text;
+				turn.originalLanguage = language ?? turn.originalLanguage;
+				if (!this.#job || sameText(text, this.#job.text)) return;
+				this.#cancelJob();
+				if (this.mode !== 'hands-free' || this.status !== 'translating') return;
+				this.status = 'hearing';
+				// Only the last words came late: speech detection will not report another end.
+				if (!this.#talking) this.#transcriber?.finish();
+			},
+			almostEnded: (text) => this.#translate(text),
+			ended: (text) => {
+				// A button that is pressed again keeps the turn open.
+				if (!this.#turn || (this.mode === 'hold' && this.status === 'hearing')) return;
+				if (!text) {
+					const missed = this.mode === 'hold' || this.#spokeLong;
+					this.#finishTurn();
+					if (missed) this.#onError(DID_NOT_CATCH[this.mode]);
+					return;
+				}
+				this.#turn.original = text;
+				this.status = 'translating';
+				this.#translate(text);
+				this.#advance();
+			},
+			failed: (message) => {
+				if (!this.#turn) return;
+				this.#cancelJob();
+				this.#turn.translations = this.languages.map((language) => ({
+					language,
+					text: '',
+					failed: true
+				}));
+				this.#finishTurn();
+				this.#onError(message);
+			}
+		};
+	}
+
+	/** Translates the turn into every language, unless this is under way already. */
+	#translate(text: string): void {
+		const turn = this.#turn;
+		if (!turn || (this.#job && sameText(text, this.#job.text))) return;
+		this.#cancelJob();
+		const cancelled = new AbortController();
+		const signal = AbortSignal.any([cancelled.signal, this.#conversation.signal]);
+		const job: Job = { text, cancel: () => cancelled.abort(), failed: false };
+		this.#job = job;
+		turn.translations = this.languages.map((language) => ({ language, text: '', failed: false }));
+		this.#tracks = this.languages.map((language) => ({
+			language,
+			clip: new Clip(),
+			audible: false,
+			settled: false,
+			played: false
+		}));
+
+		for (const [index, track] of this.#tracks.entries()) {
+			const { language, clip } = track;
+			const translation = turn.translations[index];
+			const settle = () => {
+				track.settled = true;
+				clip.finish();
+				this.#advance();
+			};
+			// These also work after the turn, for a translation that was too late to be spoken.
+			void this.#devices.translate(
+				{ text, language, context: this.#contextFor(language) },
+				{
+					text: (part) => (translation.text += part),
+					audio: (samples) => {
+						track.audible = true;
+						clip.add(samples);
+						this.#clips.set(clipKey(turn.id, language), clip);
+						this.#advance();
+					},
+					done: settle,
+					failed: (message) => {
+						// One lost network fails every language; say so once.
+						if (!job.failed) this.#onError(message);
+						job.failed = true;
+						translation.failed = true;
+						settle();
+					}
+				},
+				signal
+			);
+		}
+	}
+
+	/** What was said before the current turn, as far as this language is concerned. */
+	#contextFor(language: LanguageCode): TranslationRequest['context'] {
+		return this.turns
+			.slice(0, -1)
+			.filter(({ original }) => original)
+			.slice(-MAX_CONTEXT_TURNS)
+			.map(({ original, translations }) => ({
+				original,
+				translation:
+					translations.find((translation) => translation.language === language)?.text.trim() ||
+					undefined
+			}));
+	}
+
+	/** Drops translations of a text that has changed. */
+	#cancelJob(): void {
+		if (!this.#job || !this.#turn) return;
+		this.#job.cancel();
+		this.#job = null;
+		this.#tracks = [];
+		this.#turn.translations = [];
+		for (const language of this.languages) this.#clips.delete(clipKey(this.#turn.id, language));
 	}
 
 	/** Moves the finished turn on: plays the next translation, waits for one, or closes the turn. */
 	#advance(): void {
-		if (this.#tracks.length === 0) return;
+		if (!this.#turn || !this.#job) return;
 		if (this.status !== 'translating' && this.status !== 'ready') return;
 		const next = nextTrack(this.#tracks);
 		if (next === 'wait') {
@@ -275,8 +402,10 @@ export class Interpreter {
 			this.#finishTurn();
 			return;
 		}
-		const turn = this.turns[this.turns.length - 1];
-		void this.#play(turn.id, next.language, next.clip).then((finished) => {
+		// The text is final now. Whatever the microphone still hears belongs to the next turn.
+		this.#microphone?.stopSending();
+		this.#transcriber?.drop();
+		void this.#play(this.#turn.id, next.language, next.clip).then((finished) => {
 			if (!finished) return;
 			next.played = true;
 			this.status = 'translating';
@@ -290,7 +419,7 @@ export class Interpreter {
 		const player = this.#player;
 		if (!player) return false;
 		clearTimeout(this.#echoTimer);
-		if (this.mode === 'hands-free') this.#microphone?.pause();
+		if (this.mode === 'hands-free') this.#pauseMicrophone();
 		this.status = 'speaking';
 		this.speaking = { turnId, language };
 		await player.play(clip);
@@ -299,31 +428,25 @@ export class Interpreter {
 		return true;
 	}
 
-	/** Gives up on what is still missing. Connections with output under way are replaced. */
-	#abandonTurn(): void {
-		for (const track of this.#tracks) {
-			if (!track.settled) this.#translators[track.language]?.close();
-		}
-		this.#finishTurn();
-	}
-
+	/** Closes the turn. Translations still under way arrive for replays, but are not spoken. */
 	#finishTurn(): void {
-		const turn = this.turns[this.turns.length - 1];
-		const tracks = this.#tracks;
+		clearTimeout(this.#releaseTimer);
+		if (this.#turn && !this.#turn.original) this.turns.pop();
+		this.#turn = null;
+		this.#job = null;
 		this.#tracks = [];
-		for (const track of tracks) track.clip.finish();
+		this.#microphone?.stopSending();
+		this.#transcriber?.drop();
 		this.#player?.stop();
 		this.speaking = null;
-
-		const spoke = tracks.some((track) => track.played || track.audible);
-		const failed = tracks.some((track) => track.translation.failed);
-		if (!spoke && !failed && !turn.original.trim()) {
-			this.turns.pop();
-			if (this.mode === 'hold' && this.status === 'translating') {
-				this.#onError("Didn't catch that. Hold the button and try again.");
-			}
-		}
+		// Speech detection reports a start only after an end, so it has to begin anew.
+		if (this.#talking) this.#pauseMicrophone();
 		this.#becomeReady();
+	}
+
+	#pauseMicrophone(): void {
+		this.#talking = false;
+		this.#microphone?.pause();
 	}
 
 	#becomeReady(): void {
@@ -332,52 +455,16 @@ export class Interpreter {
 		clearTimeout(this.#echoTimer);
 		this.#echoTimer = setTimeout(() => this.#microphone?.resume(), ECHO_TAIL_MS);
 	}
-
-	#eventsFor(language: LanguageCode): TranslatorEvents {
-		const withTrack = (action: (track: ActiveTrack) => void) => {
-			const track = this.#tracks.find((candidate) => candidate.language === language);
-			if (track) action(track);
-		};
-		return {
-			audio: (samples) =>
-				withTrack((track) => {
-					track.audible = true;
-					track.clip.add(samples);
-					const turn = this.turns[this.turns.length - 1];
-					this.#clips.set(clipKey(turn.id, language), track.clip);
-					this.#advance();
-				}),
-			translated: (text) =>
-				withTrack((track) => {
-					track.translation.text += text;
-				}),
-			heard: (text, spoken) =>
-				withTrack((track) => {
-					// Every translator reports the original; the first one still working is enough.
-					if (track !== this.#tracks.find(({ translation }) => !translation.failed)) return;
-					const turn = this.turns[this.turns.length - 1];
-					turn.original += text;
-					turn.originalLanguage = spoken ?? turn.originalLanguage;
-				}),
-			settled: () =>
-				withTrack((track) => {
-					track.settled = true;
-					track.clip.finish();
-					this.#advance();
-				}),
-			failed: (message) =>
-				withTrack((track) => {
-					// One lost network fails every language; say so once.
-					if (!this.#tracks.some(({ translation }) => translation.failed)) this.#onError(message);
-					track.translation.failed = true;
-					track.settled = true;
-					track.clip.finish();
-					this.#advance();
-				})
-		};
-	}
 }
 
 function clipKey(turnId: number, language: LanguageCode): string {
 	return `${turnId}:${language}`;
+}
+
+/** Ignores case, spaces and punctuation, except for what makes a question. */
+function sameText(first: string, second: string): boolean {
+	const [a, b] = [first, second].map((text) =>
+		text.toLowerCase().replace(/(?![?？؟;])[\p{P}\s]/gu, '')
+	);
+	return a === b;
 }

@@ -1,180 +1,60 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodePcm } from '#lib/audio/pcm.ts';
-import type { LiveConnectionEvents } from '#lib/live-connection.ts';
-import { IDLE_MS, SILENCE_MS, STALL_MS, Translator } from './translator.ts';
+import { translate } from './translator.ts';
 
-vi.mock('#lib/live-connection.ts', () => ({ openLiveConnection: vi.fn() }));
+const request = { text: 'Hallo', language: 'en' as const, context: [] };
 
-const chunk = new Float32Array([0.1]);
-
-function setup() {
-	const connections: { events: LiveConnectionEvents; log: string[] }[] = [];
-	const open = vi.fn(async (_: unknown, events: LiveConnectionEvents) => {
-		const log: string[] = [];
-		connections.push({ events, log });
-		return {
-			sendAudio: () => log.push('audio'),
-			endAudio: () => log.push('end'),
-			close: () => log.push('close')
-		};
+function respond(chunks: string[], status = 200) {
+	const encoder = new TextEncoder();
+	const body = new ReadableStream<Uint8Array>({
+		start(controller) {
+			for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+			controller.close();
+		}
 	});
-	const events = {
-		audio: vi.fn(),
-		translated: vi.fn(),
-		heard: vi.fn(),
-		settled: vi.fn(),
-		failed: vi.fn()
-	};
-	const translator = new Translator({ language: 'de', voice: 'speaker' }, events, open);
-	return { translator, events, open, connections };
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => new Response(body, { status }))
+	);
 }
 
-const text = (value: string) =>
-	({ serverContent: { outputTranscription: { text: value } } }) as Parameters<
-		LiveConnectionEvents['message']
-	>[0];
-/** A quarter of a second, the size in which Gemini sends audio. */
-const audio = (level: number) =>
-	({
-		serverContent: {
-			modelTurn: {
-				parts: [{ inlineData: { data: encodePcm(new Float32Array(6000).fill(level)) } }]
-			}
-		}
-	}) as Parameters<LiveConnectionEvents['message']>[0];
-const SILENT_MESSAGES = SILENCE_MS / 250;
-const goAway = { goAway: { timeLeft: '50s' } } as Parameters<LiveConnectionEvents['message']>[0];
+async function run(signal = new AbortController().signal) {
+	const events = { text: vi.fn(), audio: vi.fn(), done: vi.fn(), failed: vi.fn() };
+	await translate(request, events, signal);
+	return events;
+}
 
-describe('Translator', () => {
-	beforeEach(() => void vi.useFakeTimers());
-	afterEach(() => void vi.useRealTimers());
+describe('translate', () => {
+	afterEach(() => void vi.unstubAllGlobals());
 
-	it('sends audio from before the connection was ready, in order', async () => {
-		const { translator, connections } = setup();
-
-		translator.send(chunk);
-		translator.send(chunk);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(0);
-
-		expect(connections[0].log).toEqual(['audio', 'audio', 'end']);
-	});
-
-	it('settles after enough silence, although Gemini never stops sending it', async () => {
-		const { translator, events, connections } = setup();
-		const receive = (level: number, times = 1) => {
-			for (let i = 0; i < times; i++) connections[0].events.message(audio(level));
-		};
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-		receive(0, SILENT_MESSAGES * 2);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(0);
-		receive(0, SILENT_MESSAGES - 1);
-		receive(0.5);
-		receive(0.002, SILENT_MESSAGES - 1);
-		expect(events.settled).not.toHaveBeenCalled();
-
-		receive(0, SILENT_MESSAGES);
-		expect(events.settled).toHaveBeenCalledTimes(1);
-	});
-
-	it('passes on speech with short pauses, but no other silence', async () => {
-		const { translator, events, connections } = setup();
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-		for (const level of [0, 0, 0.5, 0, 0, 0, 0.5, 0]) connections[0].events.message(audio(level));
-
-		expect(events.audio.mock.calls.map(([samples]) => samples[0] > 0)).toEqual([true, false, true]);
-	});
-
-	it('settles when Gemini sends nothing at all', async () => {
-		const { translator, events, connections } = setup();
-		translator.send(chunk);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(STALL_MS - 1);
-		connections[0].events.message(text('Hallo'));
-		await vi.advanceTimersByTimeAsync(STALL_MS - 1);
-
-		expect(events.translated).toHaveBeenCalledWith('Hallo');
-		expect(events.settled).not.toHaveBeenCalled();
-
-		await vi.advanceTimersByTimeAsync(1);
-		expect(events.settled).toHaveBeenCalledTimes(1);
-	});
-
-	it('does not end the audio when the speaker goes on before the connection is ready', async () => {
-		const { translator, connections } = setup();
-		translator.send(chunk);
-		translator.endTurn();
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-
-		expect(connections[0].log).toEqual(['audio', 'audio']);
-	});
-
-	it('uses the same connection for the next turn, and a new one after a long pause', async () => {
-		const { translator, open, connections } = setup();
-		translator.send(chunk);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(STALL_MS);
-		translator.send(chunk);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(STALL_MS);
-		expect(open).toHaveBeenCalledTimes(1);
-
-		await vi.advanceTimersByTimeAsync(IDLE_MS);
-		expect(connections[0].log.at(-1)).toBe('close');
-		translator.send(chunk);
-		expect(open).toHaveBeenCalledTimes(2);
-	});
-
-	it('finishes the turn before leaving a connection that Gemini is about to close', async () => {
-		const { translator, events, open, connections } = setup();
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-		connections[0].events.message(goAway);
-		translator.send(chunk);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(STALL_MS);
-
+	it('reads text and audio, wherever the network cuts the lines', async () => {
+		const audio = encodePcm(new Float32Array([0, 0.5]));
+		const lines = `{"type":"text","text":"Hello"}\n{"type":"audio","audio":"${audio}"}\n{"type":"done"}\n`;
+		respond([lines.slice(0, 12), lines.slice(12, 50), lines.slice(50)]);
+		const events = await run();
+		expect(events.text).toHaveBeenCalledExactlyOnceWith('Hello');
+		expect(events.audio.mock.calls[0][0]).toHaveLength(2);
+		expect(events.done).toHaveBeenCalledTimes(1);
 		expect(events.failed).not.toHaveBeenCalled();
-		expect(connections[0].log).toEqual(['audio', 'audio', 'end', 'close']);
-		translator.send(chunk);
-		expect(open).toHaveBeenCalledTimes(2);
 	});
 
-	it('reports a connection lost during a turn, but not between turns', async () => {
-		const { translator, events, connections } = setup();
-		translator.send(chunk);
-		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(STALL_MS);
-		connections[0].events.closed();
-		expect(events.failed).not.toHaveBeenCalled();
-
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-		connections[1].events.closed();
+	it('fails when the answer is cut off', async () => {
+		respond(['{"type":"text","text":"Hel"}\n']);
+		const events = await run();
 		expect(events.failed).toHaveBeenCalledTimes(1);
+		expect(events.done).not.toHaveBeenCalled();
 	});
 
-	it('passes on why the server refused a connection', async () => {
-		const { translator, events, open } = setup();
-		open.mockRejectedValueOnce({ body: { message: 'Check the Gemini API key.' } });
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-
-		expect(events.failed).toHaveBeenCalledWith('Check the Gemini API key.');
+	it('passes on what went wrong', async () => {
+		respond(['{"type":"error","message":"Claude is over its limit."}\n']);
+		expect((await run()).failed).toHaveBeenCalledExactlyOnceWith('Claude is over its limit.');
+		respond(['{"message":"Sign in to use Dolmo."}'], 401);
+		expect((await run()).failed).toHaveBeenCalledExactlyOnceWith('Sign in to use Dolmo.');
 	});
 
-	it('ignores what still arrives from a closed connection', async () => {
-		const { translator, events, connections } = setup();
-		translator.send(chunk);
-		await vi.advanceTimersByTimeAsync(0);
-		translator.close();
-		translator.send(chunk);
-		connections[0].events.message(text('late'));
-
-		expect(events.translated).not.toHaveBeenCalled();
+	it('stays quiet after it was cancelled', async () => {
+		respond(['{"type":"text","text":"Hello"}\n']);
+		const events = await run(AbortSignal.abort());
+		for (const event of Object.values(events)) expect(event).not.toHaveBeenCalled();
 	});
 });

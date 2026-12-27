@@ -2,19 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MicrophoneEvents } from '#lib/audio/microphone.ts';
 import type { Clip } from '#lib/audio/player.ts';
 import type { LanguageCode } from '#lib/languages.ts';
-import type { Translator, TranslatorEvents } from '#lib/translator.ts';
+import type { TranscriberEvents } from '#lib/transcriber.ts';
+import type { TranslationRequest } from '#lib/translation.ts';
+import type { TranslatorEvents } from '#lib/translator.ts';
 import { Interpreter, type TurnMode } from './interpreter.svelte.ts';
 
-vi.mock('#lib/live-connection.ts', () => ({ openLiveConnection: vi.fn() }));
+vi.mock('#lib/scribe-connection.ts', () => ({ openScribeConnection: vi.fn() }));
 
 const samples = new Float32Array([0.1]);
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 async function setup(mode: TurnMode, languages: LanguageCode[] = ['de', 'en']) {
 	const onError = vi.fn();
-	const translators = {} as Record<
-		string,
-		TranslatorEvents & Pick<Translator, 'send' | 'endTurn' | 'close'>
-	>;
+	const requests: { request: TranslationRequest; events: TranslatorEvents; signal: AbortSignal }[] =
+		[];
 	const microphone = {
 		startSending: vi.fn(),
 		stopSending: vi.fn(),
@@ -22,7 +23,16 @@ async function setup(mode: TurnMode, languages: LanguageCode[] = ['de', 'en']) {
 		resume: vi.fn(),
 		close: vi.fn()
 	};
+	const transcriber = {
+		begin: vi.fn(),
+		resume: vi.fn(),
+		send: vi.fn(),
+		finish: vi.fn(),
+		drop: vi.fn(),
+		close: vi.fn()
+	};
 	let hear!: MicrophoneEvents;
+	let scribe!: TranscriberEvents;
 	const played: Clip[] = [];
 	let endPlayback = () => {};
 	const interpreter = new Interpreter(onError, {
@@ -38,8 +48,13 @@ async function setup(mode: TurnMode, languages: LanguageCode[] = ['de', 'en']) {
 			},
 			stop: () => endPlayback()
 		}),
-		createTranslator: ({ language }, events) =>
-			(translators[language] = { ...events, send: vi.fn(), endTurn: vi.fn(), close: vi.fn() })
+		createTranscriber: (_, events) => {
+			scribe = events;
+			return transcriber;
+		},
+		translate: async (request, events, signal) => {
+			requests.push({ request, events, signal });
+		}
 	});
 	interpreter.languages = languages;
 	interpreter.mode = mode;
@@ -47,13 +62,26 @@ async function setup(mode: TurnMode, languages: LanguageCode[] = ['de', 'en']) {
 	return {
 		interpreter,
 		onError,
-		translators,
+		requests,
 		microphone,
+		transcriber,
 		hear,
+		scribe,
 		played,
+		/** The latest request for a language. */
+		to: (language: LanguageCode) =>
+			requests.findLast(({ request }) => request.language === language)!.events,
+		/** Holds the button for a second, lets go, and waits for the transcript. */
+		say: async (text: string) => {
+			interpreter.press();
+			await wait(1000);
+			interpreter.release();
+			await wait(300);
+			scribe.ended(text);
+		},
 		finishPlayback: async () => {
 			endPlayback();
-			await vi.advanceTimersByTimeAsync(0);
+			await wait(0);
 		}
 	};
 }
@@ -63,27 +91,24 @@ describe('Interpreter', () => {
 	afterEach(() => void vi.useRealTimers());
 
 	it('speaks only after the speaker has finished, and skips the spoken language', async () => {
-		const { interpreter, translators, hear, played, finishPlayback } = await setup('hands-free');
+		const { interpreter, to, hear, scribe, played, finishPlayback } = await setup('hands-free');
 		hear.speechStart();
-		hear.audio(samples);
-		translators.de.heard('Guten Tag', 'de');
-		translators.en.heard('Guten Tag', 'de');
-		translators.en.translated('Hello');
-		translators.en.audio(samples);
+		scribe.heard('Guten Tag', 'de');
+		scribe.almostEnded('Guten Tag');
+		to('en').text('Hello');
+		to('en').audio(samples);
 		expect(interpreter.status).toBe('hearing');
 		expect(played).toHaveLength(0);
 
-		hear.speechEnd();
-		expect(interpreter.status).toBe('speaking');
+		scribe.ended('Guten Tag.');
 		expect(interpreter.speaking).toEqual({ turnId: 1, language: 'en' });
-
-		translators.de.settled();
-		translators.en.settled();
+		to('de').done();
+		to('en').done();
 		await finishPlayback();
 		expect(interpreter.status).toBe('ready');
 		expect(played).toHaveLength(1);
 		expect(interpreter.turns[0]).toMatchObject({
-			original: 'Guten Tag',
+			original: 'Guten Tag.',
 			originalLanguage: 'de',
 			translations: [
 				{ language: 'de', text: '' },
@@ -92,18 +117,60 @@ describe('Interpreter', () => {
 		});
 	});
 
-	it('speaks several translations one after another', async () => {
-		const { interpreter, translators, hear, finishPlayback } = await setup('hands-free', [
-			'de',
-			'en',
-			'uk'
-		]);
+	it('uses an early translation only if the text stays the same', async () => {
+		const { interpreter, requests, to, hear, scribe, played } = await setup('hands-free');
 		hear.speechStart();
-		hear.speechEnd();
-		translators.uk.audio(samples);
+		scribe.almostEnded('Can you come');
+		to('de').text('Kannst du kommen');
+		to('de').audio(samples);
+		scribe.heard('Can you come tomorrow', 'en');
+		expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
+		expect(interpreter.turns[0].translations).toEqual([]);
+
+		scribe.ended('Can you come tomorrow?');
+		expect(requests).toHaveLength(4);
+		expect(requests[2].request.text).toBe('Can you come tomorrow?');
+		expect(played).toHaveLength(0);
+		to('de').audio(samples);
+		expect(interpreter.speaking?.language).toBe('de');
+	});
+
+	it('continues the turn when the speaker goes on before Dolmo speaks', async () => {
+		const { interpreter, requests, transcriber, hear, scribe } = await setup('hands-free');
+		hear.speechStart();
+		scribe.ended('Good morning.');
+		expect(interpreter.status).toBe('translating');
+		scribe.heard('Good morning. How', 'en');
+		expect(interpreter.status).toBe('hearing');
+		expect(requests[0].signal.aborted).toBe(true);
+		hear.speechEnd({ long: true });
+		expect(transcriber.finish).toHaveBeenCalledTimes(1);
+		scribe.ended('Good morning. How are you?');
+		expect(interpreter.turns).toHaveLength(1);
+		expect(requests.at(-1)?.request.text).toBe('Good morning. How are you?');
+	});
+
+	it('keeps its translations when only a noise follows', async () => {
+		const { interpreter, requests, to, hear, scribe } = await setup('hands-free');
+		hear.speechStart();
+		scribe.ended('Good morning.');
+		hear.speechEnd({ long: true });
+		hear.speechStart();
+		to('de').audio(samples);
+		expect(interpreter.status).toBe('hearing');
+		hear.speechEnd({ long: false });
+		scribe.ended('Good morning.');
+		expect(requests).toHaveLength(2);
+		expect(interpreter.status).toBe('speaking');
+	});
+
+	it('speaks several translations one after another', async () => {
+		const { interpreter, to, say, finishPlayback } = await setup('hold', ['de', 'en', 'uk']);
+		await say('Megadeth');
+		to('uk').audio(samples);
 		expect(interpreter.speaking?.language).toBe('uk');
-		translators.en.audio(samples);
-		for (const { settled } of Object.values(translators)) settled();
+		to('en').audio(samples);
+		for (const language of ['de', 'en', 'uk'] as const) to(language).done();
 		await finishPlayback();
 		expect(interpreter.speaking?.language).toBe('en');
 		await finishPlayback();
@@ -111,137 +178,145 @@ describe('Interpreter', () => {
 	});
 
 	it('keeps the microphone off while Dolmo speaks hands-free', async () => {
-		const { translators, microphone, hear, finishPlayback } = await setup('hands-free');
+		const { to, microphone, transcriber, hear, scribe, finishPlayback } = await setup('hands-free');
 		hear.speechStart();
-		hear.speechEnd();
+		scribe.ended('Hallo');
 		expect(microphone.pause).not.toHaveBeenCalled();
-		translators.en.audio(samples);
+		to('en').audio(samples);
 		expect(microphone.pause).toHaveBeenCalled();
+		expect(transcriber.drop).toHaveBeenCalled();
 
-		translators.de.settled();
-		translators.en.settled();
+		to('de').done();
+		to('en').done();
 		await finishPlayback();
 		expect(microphone.resume).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(300);
+		await wait(300);
 		expect(microphone.resume).toHaveBeenCalledTimes(1);
 	});
 
-	it('continues the turn when the speaker goes on before Dolmo speaks', async () => {
-		const { interpreter, translators, hear } = await setup('hands-free');
-		hear.speechStart();
-		hear.speechEnd();
-		translators.de.settled();
-		hear.speechStart();
-		expect(interpreter.status).toBe('hearing');
-		expect(interpreter.turns).toHaveLength(1);
-
-		hear.speechEnd();
-		translators.en.settled();
-		expect(interpreter.status).toBe('translating');
-	});
-
-	it('hears an answer while a silent language is not settled yet', async () => {
-		const { interpreter, translators, microphone, hear, finishPlayback } =
-			await setup('hands-free');
-		hear.speechStart();
-		hear.speechEnd();
-		translators.en.audio(samples);
-		translators.en.settled();
+	it('hears an answer while a slow language is still missing, and keeps that for a replay', async () => {
+		const { interpreter, to, say, scribe, finishPlayback } = await setup('hold');
+		await say('Hallo');
+		to('en').audio(samples);
+		to('en').done();
 		await finishPlayback();
-		await vi.advanceTimersByTimeAsync(300);
 		expect(interpreter.status).toBe('ready');
-		expect(microphone.resume).toHaveBeenCalled();
 
-		hear.speechStart();
-		expect(interpreter.status).toBe('hearing');
+		const late = to('de');
+		interpreter.press();
 		expect(interpreter.turns).toHaveLength(2);
-		expect(translators.de.close).toHaveBeenCalledTimes(1);
+		late.text('Hallo');
+		late.audio(samples);
+		late.done();
+		expect(interpreter.status).toBe('hearing');
+		expect(interpreter.turns[0].translations[0].text).toBe('Hallo');
+		await wait(1000);
+		interpreter.release();
+		await wait(300);
+		scribe.ended('');
+		expect(interpreter.canReplay(1, 'de')).toBe(true);
 	});
 
 	it('still speaks a language that comes late', async () => {
-		const { interpreter, translators, hear, finishPlayback } = await setup('hands-free');
-		hear.speechStart();
-		hear.speechEnd();
-		translators.en.audio(samples);
-		translators.en.settled();
+		const { interpreter, to, say, finishPlayback } = await setup('hold');
+		await say('Bonjour');
+		to('en').audio(samples);
+		to('en').done();
 		await finishPlayback();
-		translators.de.audio(samples);
-
+		to('de').audio(samples);
 		expect(interpreter.speaking).toEqual({ turnId: 1, language: 'de' });
 	});
 
-	it('drops a turn in which nothing was said', async () => {
-		const { interpreter, onError, translators, hear } = await setup('hands-free');
-		hear.speechStart();
-		hear.speechEnd();
-		translators.de.settled();
-		translators.en.settled();
+	it('sends earlier turns along as context', async () => {
+		const { requests, to, say } = await setup('hold');
+		await say('Das ist Anna.');
+		to('en').text('This is Anna. ');
+		to('de').done();
+		to('en').done();
+		await say('Sie kommt aus Wien.');
+		const contexts = requests.slice(2).map(({ request }) => request.context);
+		expect(contexts).toEqual([
+			[{ original: 'Das ist Anna.', translation: undefined }],
+			[{ original: 'Das ist Anna.', translation: 'This is Anna.' }]
+		]);
+	});
 
-		expect(interpreter.turns).toHaveLength(0);
-		expect(interpreter.status).toBe('ready');
-		expect(onError).not.toHaveBeenCalled();
+	it('says when it did not understand, but ignores noises', async () => {
+		const { interpreter, onError, hear, scribe } = await setup('hands-free');
+		for (const long of [false, true]) {
+			hear.speechStart();
+			hear.speechEnd({ long });
+			scribe.ended('');
+			expect(interpreter.turns).toHaveLength(0);
+			expect(interpreter.status).toBe('ready');
+			expect(onError).toHaveBeenCalledTimes(long ? 1 : 0);
+		}
 	});
 
 	it('lets a press interrupt Dolmo without mixing the turns', async () => {
-		const { interpreter, translators } = await setup('hold');
-		interpreter.press();
-		await vi.advanceTimersByTimeAsync(1000);
-		interpreter.release();
-		await vi.advanceTimersByTimeAsync(300);
-		translators.de.settled();
-		translators.en.audio(samples);
+		const { interpreter, to, say } = await setup('hold');
+		await say('Hallo');
+		to('en').audio(samples);
 		expect(interpreter.status).toBe('speaking');
-
 		interpreter.press();
-		await vi.advanceTimersByTimeAsync(0);
+		await wait(0);
 		expect(interpreter.status).toBe('hearing');
 		expect(interpreter.turns).toHaveLength(2);
-		// Its translation was still arriving, so that connection is replaced. The other one is kept.
-		expect(translators.en.close).toHaveBeenCalledTimes(1);
-		expect(translators.de.close).not.toHaveBeenCalled();
 	});
 
 	it('lets a press interrupt a replay', async () => {
-		const { interpreter, translators, finishPlayback } = await setup('hold');
-		interpreter.press();
-		await vi.advanceTimersByTimeAsync(1000);
-		interpreter.release();
-		await vi.advanceTimersByTimeAsync(300);
-		translators.en.audio(samples);
-		translators.de.settled();
-		translators.en.settled();
+		const { interpreter, to, say, finishPlayback } = await setup('hold');
+		await say('Hallo');
+		to('en').audio(samples);
+		to('de').done();
+		to('en').done();
 		await finishPlayback();
-
 		interpreter.replay(1, 'en');
 		expect(interpreter.status).toBe('speaking');
 		interpreter.press();
-		await vi.advanceTimersByTimeAsync(0);
+		await wait(0);
 		expect(interpreter.status).toBe('hearing');
 	});
 
 	it('treats a tap as an accident', async () => {
 		const { interpreter, onError } = await setup('hold');
 		interpreter.press();
-		await vi.advanceTimersByTimeAsync(100);
+		await wait(100);
 		interpreter.release();
-
 		expect(interpreter.status).toBe('ready');
 		expect(interpreter.turns).toHaveLength(0);
 		expect(onError).toHaveBeenCalledExactlyOnceWith('Hold the button while you speak.');
 	});
 
-	it('reports a lost network once and stops sending to it for the rest of the turn', async () => {
-		const { interpreter, onError, translators, hear } = await setup('hands-free');
-		hear.speechStart();
-		hear.audio(samples);
-		translators.de.failed('lost');
-		translators.en.failed('lost');
-		hear.audio(samples);
-		hear.speechEnd();
+	it('fails one language without holding up the others', async () => {
+		const { interpreter, onError, to, say } = await setup('hold');
+		await say('Bonjour');
+		to('de').failed('declined');
+		to('en').audio(samples);
+		expect(onError).toHaveBeenCalledExactlyOnceWith('declined');
+		expect(interpreter.speaking?.language).toBe('en');
+		expect(interpreter.turns[0].translations.map(({ failed }) => failed)).toEqual([true, false]);
+	});
 
+	it('recovers when the connection is lost right after the button is released', async () => {
+		const { interpreter, onError, scribe } = await setup('hold');
+		interpreter.press();
+		scribe.heard('Hallo', null);
+		await wait(1000);
+		interpreter.release();
+		scribe.failed('lost');
+		await wait(300);
 		expect(onError).toHaveBeenCalledExactlyOnceWith('lost');
-		expect(translators.en.send).toHaveBeenCalledTimes(1);
 		expect(interpreter.status).toBe('ready');
 		expect(interpreter.turns[0].translations.every(({ failed }) => failed)).toBe(true);
+	});
+
+	it('cancels everything when the conversation ends', async () => {
+		const { interpreter, requests, transcriber, say } = await setup('hold');
+		await say('Hallo');
+		interpreter.stop();
+		expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
+		expect(transcriber.close).toHaveBeenCalled();
+		expect(interpreter.status).toBe('idle');
 	});
 });

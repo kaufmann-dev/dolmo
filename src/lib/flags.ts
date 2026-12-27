@@ -39,8 +39,6 @@ import flagNo from 'flag-icons/flags/4x3/no.svg';
 import flagHa from 'flag-icons/flags/4x3/ng.svg';
 import flagAm from 'flag-icons/flags/4x3/et.svg';
 import flagZu from 'flag-icons/flags/4x3/za.svg';
-import flagRw from 'flag-icons/flags/4x3/rw.svg';
-import flagAk from 'flag-icons/flags/4x3/gh.svg';
 import flagTe from 'flag-icons/flags/4x3/in.svg';
 import flagMr from 'flag-icons/flags/4x3/in.svg';
 import flagPa from 'flag-icons/flags/4x3/in.svg';
@@ -65,14 +63,11 @@ import flagUz from 'flag-icons/flags/4x3/uz.svg';
 import flagMn from 'flag-icons/flags/4x3/mn.svg';
 import flagIs from 'flag-icons/flags/4x3/is.svg';
 import flagMk from 'flag-icons/flags/4x3/mk.svg';
-import flagSq from 'flag-icons/flags/4x3/al.svg';
 import flagBe from 'flag-icons/flags/4x3/by.svg';
 import flagCa from 'flag-icons/flags/4x3/es.svg';
 import flagGl from 'flag-icons/flags/4x3/es.svg';
-import flagEu from 'flag-icons/flags/4x3/es-pv.svg';
 import flagSd from 'flag-icons/flags/4x3/pk.svg';
 import flagJv from 'flag-icons/flags/4x3/id.svg';
-import flagSu from 'flag-icons/flags/4x3/id.svg';
 import flagMy from 'flag-icons/flags/4x3/mm.svg';
 import flagKm from 'flag-icons/flags/4x3/kh.svg';
 import flagLo from 'flag-icons/flags/4x3/la.svg';
@@ -124,8 +119,6 @@ export const LANGUAGE_FLAGS = {
 	ha: flagHa,
 	am: flagAm,
 	zu: flagZu,
-	rw: flagRw,
-	ak: flagAk,
 	te: flagTe,
 	mr: flagMr,
 	pa: flagPa,
@@ -150,14 +143,11 @@ export const LANGUAGE_FLAGS = {
 	mn: flagMn,
 	is: flagIs,
 	mk: flagMk,
-	sq: flagSq,
 	be: flagBe,
 	ca: flagCa,
 	gl: flagGl,
-	eu: flagEu,
 	sd: flagSd,
 	jv: flagJv,
-	su: flagSu,
 	my: flagMy,
 	km: flagKm,
 	lo: flagLo

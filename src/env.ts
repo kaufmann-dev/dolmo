@@ -34,7 +34,9 @@ export const variables = defineEnvVars({
 	OIDC_CLIENT_SECRET: {
 		description: 'Client secret of the Dolmo OIDC client (confidential client).'
 	},
-	GEMINI_API_KEY: {
-		description: 'Gemini API key used to create connection tokens for live translation.'
+	ANTHROPIC_API_KEY: { description: 'Anthropic API key used to translate with Claude.' },
+	ELEVENLABS_API_KEY: {
+		description:
+			'ElevenLabs API key with Speech to Text and Text to Speech access, used to hear and to speak.'
 	}
 });

@@ -1,7 +1,7 @@
 /**
- * Languages Dolmo can translate into, in order of international importance (English first). These
- * are the target languages of Gemini 4 Live Translate, with its codes:
- * https://aistudio.google.com/docs/live-api/live-translate#supported-languages
+ * Languages Dolmo can translate from and into, in order of international importance (English first).
+ * Each one is supported by both ElevenLabs Scribe v3 Live, which hears it, and Eleven v4, which
+ * speaks it: https://elevenlabs.io/docs/overview/models
  */
 export const SUPPORTED_LANGUAGES = [
 	'en',
@@ -45,8 +45,6 @@ export const SUPPORTED_LANGUAGES = [
 	'ha',
 	'am',
 	'zu',
-	'rw',
-	'ak',
 	'te',
 	'mr',
 	'pa',
@@ -71,14 +69,11 @@ export const SUPPORTED_LANGUAGES = [
 	'mn',
 	'is',
 	'mk',
-	'sq',
 	'be',
 	'ca',
 	'gl',
-	'eu',
 	'sd',
 	'jv',
-	'su',
 	'my',
 	'km',
 	'lo'
@@ -136,8 +131,6 @@ const LANGUAGE_NAMES = {
 	ha: 'Hausa',
 	am: 'Amharic',
 	zu: 'Zulu',
-	rw: 'Kinyarwanda',
-	ak: 'Akan',
 	te: 'Telugu',
 	mr: 'Marathi',
 	pa: 'Punjabi',
@@ -162,14 +155,11 @@ const LANGUAGE_NAMES = {
 	mn: 'Mongolian',
 	is: 'Icelandic',
 	mk: 'Macedonian',
-	sq: 'Albanian',
 	be: 'Belarusian',
 	ca: 'Catalan',
 	gl: 'Galician',
-	eu: 'Basque',
 	sd: 'Sindhi',
 	jv: 'Javanese',
-	su: 'Sundanese',
 	my: 'Burmese',
 	km: 'Khmer',
 	lo: 'Lao'

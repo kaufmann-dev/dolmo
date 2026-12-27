@@ -6,12 +6,14 @@
 
 Dolmo is a live voice interpreter for people who do not share a language. Put one device on the
 table, select the spoken languages, and Dolmo speaks each translation aloud in the other
-languages (78 available; conversations live only in the open browser tab).
+languages (73 available; conversations live only in the open browser tab).
 
 ## Run Locally
 
-You need Node 26, pnpm 12, Podman, a [Gemini API key](https://aistudio.google.com/apikey), and an
-OIDC client for sign-in (see [Authentication Setup](#authentication-setup)).
+You need Node 26, pnpm 12, Podman, an
+[Anthropic API key](https://platform.claude.com/settings/keys), an
+[ElevenLabs API key](https://elevenlabs.io/app/settings/api-keys), and an OIDC client for sign-in
+(see [Authentication Setup](#authentication-setup)).
 
 1. Install dependencies:
 
@@ -49,37 +51,32 @@ OIDC client for sign-in (see [Authentication Setup](#authentication-setup)).
 ## Using Dolmo
 
 - **Languages**: Tap the flags of spoken languages (24 tiles shown initially; **Load more…**
-  reveals all 78). Use **Pin** to keep up to 24 languages at the top of your account's list;
+  reveals all 73). Use **Pin** to keep up to 24 languages at the top of your account's list;
   numbers show playback order, and languages lock while a conversation runs.
 - **Any spoken language**: Dolmo recognizes the spoken language itself, even if it is not selected,
   and translates into every other selected language.
 - **Hold to talk**: Hold the button (or **Space** on a computer) while you speak and let go to hear
   the translation. Holding it while Dolmo speaks interrupts Dolmo.
-- **Hands-free**: Dolmo listens all the time and translates after a pause of about 1.4 seconds. The
+- **Hands-free**: Dolmo listens all the time and notices when the speaker has finished. The
   microphone is off while Dolmo speaks.
-- **Voice**: **Speaker's own** copies the voice of whoever is speaking; get everyone's consent where
-  the law requires it. **One voice** speaks every translation in the same preset voice.
 - **During a conversation**: Text appears while someone speaks. **Skip** cuts Dolmo short, the play
   button repeats a translation, and **Stop** ends the conversation and discards it.
 
 ## How It Works
 
-[Gemini 4 Live Translate](https://aistudio.google.com/docs/live-api/live-translate) hears speech and
-returns translated speech and text over one connection, already while the person is speaking.
-
 1. **Listening**: The browser records a turn, from pressing to releasing the button or from the
-   first word to the pause. Speech detection runs in the browser, so only speech is sent.
-2. **Translating**: The browser streams the turn to one Gemini connection per selected language,
-   opened with a single-use token from the server. The API key stays on the server. Each connection
-   leaves out what is already in its language, so if someone switches languages within a turn, it
-   translates only the other part.
-3. **Speaking**: After the turn, the browser plays the translations one after another and keeps them
-   for replays.
+   first word to the pause, and streams it to
+   [ElevenLabs Scribe v3 Live](https://elevenlabs.io/docs/overview/models#scribe-v3-live), which
+   writes it down. The browser connects with a single-use token from the server. The API keys stay
+   on the server.
+2. **Translating**: The server asks Claude Haiku 5.5 for one translation per selected language, all at
+   the same time. Claude leaves out a language if everything was said in it already. In hands-free
+   mode this starts as soon as the speaker has probably finished, and again if they go on.
+3. **Speaking**: ElevenLabs v4 Turbo speaks each sentence as soon as it is translated, always in the
+   same voice. The browser plays the translations one after another and keeps them for replays.
 
-Gemini bills every connection for the speech it hears and for the speech it returns. At the
-[prices](https://aistudio.google.com/docs/pricing#gemini-4-live-translate) of December 2026, one
-minute of speech costs about $0.04 with two languages and $0.08 with three. On the free tier, Google
-may use the audio to improve its products.
+ElevenLabs bills the audio it hears and the characters it speaks, Anthropic the text it reads and
+writes. Early translations that are dropped are billed too.
 
 ## Configuration
 
@@ -87,7 +84,8 @@ All variables are required. Copy `.env.example` to `.env` for local development.
 
 | Variable             | Purpose                                                                                                                          |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`     | Gemini API key for live translation.                                                                                             |
+| `ANTHROPIC_API_KEY`  | Anthropic API key for translation.                                                                                               |
+| `ELEVENLABS_API_KEY` | ElevenLabs API key with Speech to Text and Text to Speech access.                                                                |
 | `DATABASE_URL`       | PostgreSQL connection string for sign-in sessions and pinned languages.                                                          |
 | `ORIGIN`             | Public base URL of the app, e.g. `http://localhost:5173`.                                                                        |
 | `BETTER_AUTH_SECRET` | High-entropy secret (at least 32 characters) that signs sessions.                                                                |
@@ -126,7 +124,8 @@ as **Available during build**, because the build validates them:
 - `BETTER_AUTH_SECRET`: high-entropy session secret
 - `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`: the OIDC client (see
   [Authentication Setup](#authentication-setup))
-- `GEMINI_API_KEY`: Gemini API key
+- `ANTHROPIC_API_KEY`: Anthropic API key
+- `ELEVENLABS_API_KEY`: ElevenLabs API key with Speech to Text and Text to Speech access
 - `PROTOCOL_HEADER`: `x-forwarded-proto` and `HOST_HEADER`: `x-forwarded-host`, so the Node
   server sees the public HTTPS URL behind Coolify's proxy
 

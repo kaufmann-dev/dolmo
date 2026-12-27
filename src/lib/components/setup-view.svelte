@@ -1,10 +1,8 @@
 <script lang="ts">
-	import AudioLinesIcon from '@lucide/svelte/icons/audio-lines';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import HandIcon from '@lucide/svelte/icons/hand';
 	import MicIcon from '@lucide/svelte/icons/mic';
 	import PinIcon from '@lucide/svelte/icons/pin';
-	import UsersIcon from '@lucide/svelte/icons/users';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
@@ -31,49 +29,9 @@
 		}
 	] as const;
 
-	const voices = [
-		{
-			value: 'speaker',
-			label: 'Speaker’s own',
-			icon: UsersIcon,
-			hint: 'Translations copy the voice of whoever is speaking. Make sure everyone agrees.'
-		},
-		{
-			value: 'fixed',
-			label: 'One voice',
-			icon: AudioLinesIcon,
-			hint: 'Every translation is spoken in the same voice.'
-		}
-	] as const;
-
 	const ready = $derived(interpreter.languages.length >= 2);
 	const summary = $derived(interpreter.languages.map((code) => languageName(code)).join(', '));
 </script>
-
-{#snippet choice<T extends string>(
-	title: string,
-	options: readonly { value: T; label: string; icon: typeof MicIcon; hint: string }[],
-	selected: T,
-	select: (value: T) => void
-)}
-	<div class="flex flex-col gap-3">
-		<h2 class="text-base font-semibold">{title}</h2>
-		<div class="grid grid-cols-2 gap-3" role="group" aria-label={title}>
-			{#each options as option (option.value)}
-				<Toggle
-					class="gap-2 rounded-lg bg-card px-2 text-foreground hover:bg-card hover:tint-muted aria-pressed:bg-card aria-pressed:tint-selected aria-pressed:hover:tint-primary-soft-strong"
-					bind:pressed={() => selected === option.value, () => select(option.value)}
-				>
-					<option.icon />
-					{option.label}
-				</Toggle>
-			{/each}
-		</div>
-		<p class="text-xs text-muted-foreground">
-			{options.find((option) => option.value === selected)?.hint}
-		</p>
-	</div>
-{/snippet}
 
 <section class="flex min-h-0 flex-1 flex-col" aria-label="Set up the conversation">
 	<div class="scroll-edges min-h-0 flex-1 overflow-y-auto" {@attach scrollEdges}>
@@ -85,14 +43,24 @@
 				</p>
 			</div>
 
-			<div class="grid gap-x-3 gap-y-10 sm:grid-cols-2">
-				{@render choice(
-					'How people talk',
-					modes,
-					interpreter.mode,
-					(mode) => (interpreter.mode = mode)
-				)}
-				{@render choice('Voice', voices, interpreter.voice, (voice) => (interpreter.voice = voice))}
+			<div class="flex flex-col gap-3">
+				<h2 class="text-base font-semibold">How people talk</h2>
+				<div class="grid grid-cols-2 gap-3" role="group" aria-label="How people talk">
+					{#each modes as mode (mode.value)}
+						<Toggle
+							class="gap-2 rounded-lg bg-card px-2 text-foreground hover:bg-card hover:tint-muted aria-pressed:bg-card aria-pressed:tint-selected aria-pressed:hover:tint-primary-soft-strong"
+							bind:pressed={
+								() => interpreter.mode === mode.value, () => (interpreter.mode = mode.value)
+							}
+						>
+							<mode.icon />
+							{mode.label}
+						</Toggle>
+					{/each}
+				</div>
+				<p class="text-xs text-muted-foreground">
+					{modes.find(({ value }) => value === interpreter.mode)?.hint}
+				</p>
 			</div>
 
 			<div class="flex flex-col gap-3">
