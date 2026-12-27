@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodePcm } from '#lib/audio/pcm.ts';
 import type { LiveConnectionEvents } from '#lib/live-connection.ts';
-import { IDLE_MS, QUIET_MS, Translator } from './translator.ts';
+import { IDLE_MS, SILENCE_MS, STALL_MS, Translator } from './translator.ts';
 
 vi.mock('#lib/live-connection.ts', () => ({ openLiveConnection: vi.fn() }));
 
@@ -32,6 +33,16 @@ const text = (value: string) =>
 	({ serverContent: { outputTranscription: { text: value } } }) as Parameters<
 		LiveConnectionEvents['message']
 	>[0];
+/** A quarter of a second, the size in which Gemini sends audio. */
+const audio = (level: number) =>
+	({
+		serverContent: {
+			modelTurn: {
+				parts: [{ inlineData: { data: encodePcm(new Float32Array(6000).fill(level)) } }]
+			}
+		}
+	}) as Parameters<LiveConnectionEvents['message']>[0];
+const SILENT_MESSAGES = SILENCE_MS / 250;
 const goAway = { goAway: { timeLeft: '50s' } } as Parameters<LiveConnectionEvents['message']>[0];
 
 describe('Translator', () => {
@@ -49,13 +60,41 @@ describe('Translator', () => {
 		expect(connections[0].log).toEqual(['audio', 'audio', 'end']);
 	});
 
-	it('settles once nothing has arrived for a while after the turn', async () => {
+	it('settles after enough silence, although Gemini never stops sending it', async () => {
+		const { translator, events, connections } = setup();
+		const receive = (level: number, times = 1) => {
+			for (let i = 0; i < times; i++) connections[0].events.message(audio(level));
+		};
+		translator.send(chunk);
+		await vi.advanceTimersByTimeAsync(0);
+		receive(0, SILENT_MESSAGES * 2);
+		translator.endTurn();
+		await vi.advanceTimersByTimeAsync(0);
+		receive(0, SILENT_MESSAGES - 1);
+		receive(0.5);
+		receive(0.002, SILENT_MESSAGES - 1);
+		expect(events.settled).not.toHaveBeenCalled();
+
+		receive(0, SILENT_MESSAGES);
+		expect(events.settled).toHaveBeenCalledTimes(1);
+	});
+
+	it('passes on speech with short pauses, but no other silence', async () => {
+		const { translator, events, connections } = setup();
+		translator.send(chunk);
+		await vi.advanceTimersByTimeAsync(0);
+		for (const level of [0, 0, 0.5, 0, 0, 0, 0.5, 0]) connections[0].events.message(audio(level));
+
+		expect(events.audio.mock.calls.map(([samples]) => samples[0] > 0)).toEqual([true, false, true]);
+	});
+
+	it('settles when Gemini sends nothing at all', async () => {
 		const { translator, events, connections } = setup();
 		translator.send(chunk);
 		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(QUIET_MS - 1);
+		await vi.advanceTimersByTimeAsync(STALL_MS - 1);
 		connections[0].events.message(text('Hallo'));
-		await vi.advanceTimersByTimeAsync(QUIET_MS - 1);
+		await vi.advanceTimersByTimeAsync(STALL_MS - 1);
 
 		expect(events.translated).toHaveBeenCalledWith('Hallo');
 		expect(events.settled).not.toHaveBeenCalled();
@@ -64,14 +103,24 @@ describe('Translator', () => {
 		expect(events.settled).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not end the audio when the speaker goes on before the connection is ready', async () => {
+		const { translator, connections } = setup();
+		translator.send(chunk);
+		translator.endTurn();
+		translator.send(chunk);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(connections[0].log).toEqual(['audio', 'audio']);
+	});
+
 	it('uses the same connection for the next turn, and a new one after a long pause', async () => {
 		const { translator, open, connections } = setup();
 		translator.send(chunk);
 		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(QUIET_MS);
+		await vi.advanceTimersByTimeAsync(STALL_MS);
 		translator.send(chunk);
 		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(QUIET_MS);
+		await vi.advanceTimersByTimeAsync(STALL_MS);
 		expect(open).toHaveBeenCalledTimes(1);
 
 		await vi.advanceTimersByTimeAsync(IDLE_MS);
@@ -87,7 +136,7 @@ describe('Translator', () => {
 		connections[0].events.message(goAway);
 		translator.send(chunk);
 		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(QUIET_MS);
+		await vi.advanceTimersByTimeAsync(STALL_MS);
 
 		expect(events.failed).not.toHaveBeenCalled();
 		expect(connections[0].log).toEqual(['audio', 'audio', 'end', 'close']);
@@ -99,7 +148,7 @@ describe('Translator', () => {
 		const { translator, events, connections } = setup();
 		translator.send(chunk);
 		translator.endTurn();
-		await vi.advanceTimersByTimeAsync(QUIET_MS);
+		await vi.advanceTimersByTimeAsync(STALL_MS);
 		connections[0].events.closed();
 		expect(events.failed).not.toHaveBeenCalled();
 

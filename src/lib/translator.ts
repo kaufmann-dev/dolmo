@@ -1,5 +1,5 @@
 import type { LiveServerMessage } from '@google/genai';
-import { decodePcm } from '#lib/audio/pcm.ts';
+import { decodePcm, isSilent, OUTPUT_SAMPLE_RATE } from '#lib/audio/pcm.ts';
 import type { LiveTokenRequest } from '#lib/live.ts';
 import {
 	openLiveConnection,
@@ -8,16 +8,18 @@ import {
 } from '#lib/live-connection.ts';
 
 /**
- * Gemini has no documented message for "this translation is complete". After the speaker has
- * stopped, a translation therefore counts as complete once nothing has arrived for this long. It
- * must exceed the time Gemini needs to start a translation, which Google puts at under 2 seconds.
+ * Gemini has no message for "this translation is complete": it sends silent audio without end, also
+ * when there is nothing to translate. After the speaker has stopped, a translation therefore counts
+ * as complete after this much silence. Gemini starts to speak well within that time.
  */
-export const QUIET_MS = 3000;
+export const SILENCE_MS = 1500;
+/** Gives up on a translation when not even silence arrives for this long. */
+export const STALL_MS = 5000;
 /** Closes an unused connection before Gemini does so after 120 seconds. */
 export const IDLE_MS = 90_000;
 
 export type TranslatorEvents = {
-	/** Part of the spoken translation. */
+	/** Part of the spoken translation, without the silence around it. */
 	audio: (samples: Float32Array<ArrayBuffer>) => void;
 	/** Part of the translation as text. */
 	translated: (text: string) => void;
@@ -42,6 +44,12 @@ export class Translator {
 	#phase: 'idle' | 'hearing' | 'finishing' = 'idle';
 	/** Gemini announced that it will close this connection soon. */
 	#expiring = false;
+	/** Silence since the last sign of a translation, counted once the speaker has stopped. */
+	#silenceMs = 0;
+	/** The latest silent audio, passed on only if the translation goes on after it. */
+	#pause: Float32Array<ArrayBuffer> | null = null;
+	/** Some of this turn's translation was passed on. */
+	#spoken = false;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(
@@ -57,6 +65,10 @@ export class Translator {
 	/** Sends speech. Audio waits in order until the connection is ready. */
 	send(samples: Float32Array): void {
 		clearTimeout(this.#timer);
+		if (this.#phase === 'idle') {
+			this.#pause = null;
+			this.#spoken = false;
+		}
 		this.#phase = 'hearing';
 		this.#use((connection) => connection.sendAudio(samples));
 	}
@@ -69,8 +81,11 @@ export class Translator {
 		}
 		this.#phase = 'finishing';
 		this.#use((connection) => {
+			// The speaker went on before the connection was ready.
+			if (this.#phase !== 'finishing') return;
 			connection.endAudio();
-			this.#awaitQuiet();
+			this.#silenceMs = 0;
+			this.#awaitMore();
 		});
 	}
 
@@ -118,24 +133,45 @@ export class Translator {
 		}
 		const content = message.serverContent;
 		if (!content || this.#phase === 'idle') return;
-		if (this.#phase === 'finishing') this.#awaitQuiet();
 
 		const { inputTranscription: input, outputTranscription: output } = content;
+		if (input?.text || output?.text) this.#silenceMs = 0;
 		if (input?.text) this.#events.heard(input.text, input.languageCode);
 		if (output?.text) this.#events.translated(output.text);
 		for (const part of content.modelTurn?.parts ?? []) {
-			if (part.inlineData?.data) this.#events.audio(decodePcm(part.inlineData.data));
+			if (part.inlineData?.data) this.#handleAudio(decodePcm(part.inlineData.data));
 		}
+
+		if (this.#phase !== 'finishing') return;
+		if (this.#silenceMs >= SILENCE_MS) this.#settle();
+		else this.#awaitMore();
 	}
 
-	#awaitQuiet(): void {
+	#handleAudio(samples: Float32Array<ArrayBuffer>): void {
+		if (isSilent(samples)) {
+			this.#silenceMs += (samples.length / OUTPUT_SAMPLE_RATE) * 1000;
+			this.#pause = samples;
+			return;
+		}
+		this.#silenceMs = 0;
+		// Keeps a short pause between sentences, but not the time Gemini waited for the speaker.
+		if (this.#pause && this.#spoken) this.#events.audio(this.#pause);
+		this.#pause = null;
+		this.#spoken = true;
+		this.#events.audio(samples);
+	}
+
+	#awaitMore(): void {
 		clearTimeout(this.#timer);
-		this.#timer = setTimeout(() => {
-			this.#phase = 'idle';
-			if (this.#expiring) this.close();
-			else this.#timer = setTimeout(() => this.close(), IDLE_MS);
-			this.#events.settled();
-		}, QUIET_MS);
+		this.#timer = setTimeout(() => this.#settle(), STALL_MS);
+	}
+
+	#settle(): void {
+		clearTimeout(this.#timer);
+		this.#phase = 'idle';
+		if (this.#expiring) this.close();
+		else this.#timer = setTimeout(() => this.close(), IDLE_MS);
+		this.#events.settled();
 	}
 
 	#lose(cause?: unknown): void {

@@ -276,7 +276,8 @@ For Coolify and Railpack:
 - A connection has one target language and stays silent when it hears that language. Never ask the user which language is spoken.
 - Both turn modes share everything except what starts and ends a turn: the button (`press`, `release`) or speech detection (`speechStart`, `speechEnd`).
 - Dolmo speaks only after the speaker has finished. In hands-free mode the microphone stays paused during playback plus `ECHO_TAIL_MS`; otherwise one language's translation would be translated back into the others.
-- Gemini documents no message for the end of a translation. `QUIET_MS` in `#lib/translator.ts` stands in for it and has not been measured against the real API yet.
+- Gemini sends silent audio without end and never says that a translation is complete, so arriving audio does not mean speech. `Translator` drops the silence and settles a turn after `SILENCE_MS` of it.
+- `audioStreamEnd` alone does not release the last words of a turn. Send about a second or more of silence first, as `endAudio` in `#lib/live-connection.ts` does.
 - Gemini closes connections after 120 idle seconds and after 60 minutes. Do not keep them alive: `Translator` opens a new one when the next turn starts.
 - Keep the choice of what to play next in `#lib/playback-order.ts`. `Interpreter` takes its devices as a constructor argument, so test it with fakes as in `src/lib/interpreter.test.ts`.
 - Import `@google/genai` (in the browser) and `@ricky0123/vad-web` dynamically; they are large, and the latter is browser-only. `vite.config.ts` copies the files that speech detection loads by URL to `/vad/`.

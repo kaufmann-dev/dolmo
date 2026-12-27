@@ -3,6 +3,14 @@ import { encodePcm, INPUT_SAMPLE_RATE } from '#lib/audio/pcm.ts';
 import { LIVE_API_VERSION, LIVE_MODEL, type LiveTokenRequest } from '#lib/live.ts';
 import { liveToken } from '#lib/live.remote.ts';
 
+/**
+ * Gemini holds back the last words until it hears about a second more, and `audioStreamEnd` alone
+ * does not release them. This much silence does, and Gemini accepts it all at once.
+ */
+const FLUSH_CHUNKS = 20;
+/** 100 ms, the chunk size Gemini recommends. */
+const SILENT_CHUNK = new Float32Array(INPUT_SAMPLE_RATE / 10);
+
 export type LiveConnection = {
 	sendAudio: (samples: Float32Array) => void;
 	/** Tells Gemini that the speaker has stopped, so it translates what is still pending. */
@@ -39,12 +47,16 @@ export const openLiveConnection: OpenConnection = async (request, events) => {
 			}
 		}
 	});
+	const sendAudio = (samples: Float32Array) =>
+		session.sendRealtimeInput({
+			audio: { data: encodePcm(samples), mimeType: `audio/pcm;rate=${INPUT_SAMPLE_RATE}` }
+		});
 	return {
-		sendAudio: (samples) =>
-			session.sendRealtimeInput({
-				audio: { data: encodePcm(samples), mimeType: `audio/pcm;rate=${INPUT_SAMPLE_RATE}` }
-			}),
-		endAudio: () => session.sendRealtimeInput({ audioStreamEnd: true }),
+		sendAudio,
+		endAudio: () => {
+			for (let chunk = 0; chunk < FLUSH_CHUNKS; chunk++) sendAudio(SILENT_CHUNK);
+			session.sendRealtimeInput({ audioStreamEnd: true });
+		},
 		close: () => session.close()
 	};
 };

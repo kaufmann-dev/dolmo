@@ -3,6 +3,14 @@ export const INPUT_SAMPLE_RATE = 16_000;
 /** Sample rate of the speech Gemini returns. */
 export const OUTPUT_SAMPLE_RATE = 24_000;
 
+/** Gemini's silence is not always exactly zero, but stays well below this; speech is far above it. */
+const SILENCE_PEAK = 128 / 0x8000;
+
+/** Whether nothing can be heard in these samples. */
+export function isSilent(samples: Float32Array): boolean {
+	return samples.every((sample) => Math.abs(sample) <= SILENCE_PEAK);
+}
+
 /** Encodes samples between -1 and 1 as base64 16-bit little-endian PCM. */
 export function encodePcm(samples: Float32Array): string {
 	const view = new DataView(new ArrayBuffer(samples.length * 2));
