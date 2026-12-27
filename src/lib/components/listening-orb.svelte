@@ -1,39 +1,37 @@
 <script lang="ts">
 	import MicIcon from '@lucide/svelte/icons/mic';
+	import Volume2Icon from '@lucide/svelte/icons/volume-2';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import type { Status } from '#lib/interpreter.svelte.ts';
 
 	let { status }: { status: Status } = $props();
 
-	const bars = [0, 1, 2, 3];
+	/** The strong fill means that people can talk now. */
+	const open = $derived(status === 'ready' || status === 'hearing');
 </script>
 
-<div class="relative grid size-20 place-items-center" aria-hidden="true">
-	{#if status === 'ready' || status === 'hearing'}
-		<span
-			class="absolute inset-0 rounded-full bg-primary/30 motion-safe:animate-ping motion-reduce:hidden"
-		></span>
-	{/if}
+<!-- The outer circle shows only while Dolmo hears someone. -->
+<span
+	class={[
+		'grid size-28 place-items-center rounded-full',
+		status === 'hearing' && 'bg-primary-soft'
+	]}
+	aria-hidden="true"
+>
 	<span
 		class={[
-			'relative grid size-16 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-transform motion-reduce:transition-none',
-			status === 'hearing' && 'scale-110 shadow-primary/50'
+			'grid size-20 place-items-center rounded-full',
+			open
+				? 'bg-primary text-primary-foreground group-hover/listen:bg-primary-strong'
+				: 'bg-primary-soft text-primary-soft-foreground group-hover/listen:bg-primary-soft-strong'
 		]}
 	>
 		{#if status === 'speaking'}
-			<span class="flex h-6 items-end gap-1">
-				{#each bars as bar (bar)}
-					<span
-						class="w-1 rounded-full bg-current motion-safe:animate-bounce motion-reduce:h-3"
-						style:height={`${40 + ((bar * 37) % 60)}%`}
-						style:animation-delay={`${bar * 120}ms`}
-					></span>
-				{/each}
-			</span>
+			<Volume2Icon class="size-8" />
 		{:else if status === 'starting' || status === 'translating'}
-			<Spinner class="size-7" />
+			<Spinner class="size-8" />
 		{:else}
-			<MicIcon class="size-7" />
+			<MicIcon class="size-8" />
 		{/if}
 	</span>
-</div>
+</span>

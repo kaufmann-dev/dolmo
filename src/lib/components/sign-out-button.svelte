@@ -15,6 +15,6 @@
 	}
 </script>
 
-<Button variant="ghost" size="icon-lg" aria-label="Sign out" disabled={pending} onclick={signOut}>
+<Button variant="ghost" size="icon" aria-label="Sign out" disabled={pending} onclick={signOut}>
 	<LogOutIcon />
 </Button>

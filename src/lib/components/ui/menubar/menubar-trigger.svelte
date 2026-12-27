@@ -13,7 +13,7 @@
 	bind:ref
 	data-slot="menubar-trigger"
 	class={cn(
-		'flex items-center rounded-2xl px-1.5 py-[2px] text-sm font-medium outline-hidden select-none hover:bg-muted aria-expanded:bg-muted',
+		'flex h-8 items-center rounded-full px-3 text-sm font-medium outline-hidden select-none hover:bg-muted aria-expanded:bg-muted pointer-coarse:h-11',
 		className
 	)}
 	{...restProps}

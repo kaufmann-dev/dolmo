@@ -52,39 +52,41 @@
 	<title>Sign in · Dolmo</title>
 </svelte:head>
 
-<main class="mx-auto flex min-h-svh w-full max-w-sm flex-col justify-center gap-6 px-4">
-	<div class="flex flex-col items-center gap-3 text-center">
-		<Logo class="size-12" />
-		<h1 class="text-2xl font-semibold">Dolmo</h1>
-		<p class="text-muted-foreground">
-			A live voice interpreter for conversations across languages. Sign in to start.
-		</p>
-	</div>
+<div class="flex min-h-dvh items-center justify-center px-4 py-10">
+	<main class="flex w-full max-w-80 flex-col gap-6">
+		<Logo class="size-10" />
+		<div class="flex flex-col gap-2">
+			<h1 class="text-2xl font-semibold">Dolmo</h1>
+			<p class="text-sm text-muted-foreground">
+				A live voice interpreter for conversations across languages. Sign in to start.
+			</p>
+		</div>
 
-	{#if failure}
-		<Alert.Root variant="destructive">
-			<Alert.Title>Sign-in did not complete</Alert.Title>
-			<Alert.Description>{failure}</Alert.Description>
-		</Alert.Root>
-	{/if}
+		{#if failure}
+			<Alert.Root variant="destructive">
+				<Alert.Title>Sign-in did not complete</Alert.Title>
+				<Alert.Description>{failure}</Alert.Description>
+			</Alert.Root>
+		{/if}
 
-	<Button class="h-11" disabled={pending} onclick={signIn}>
-		<LogInIcon />
-		{pending ? 'Redirecting…' : 'Sign in'}
-	</Button>
+		<Button class="w-full" disabled={pending} onclick={signIn}>
+			<LogInIcon />
+			{pending ? 'Redirecting…' : 'Sign in'}
+		</Button>
 
-	<nav aria-label="Legal" class="flex justify-center gap-4 text-sm text-muted-foreground">
-		<a
-			class="underline-offset-4 hover:text-foreground hover:underline"
-			href="https://legal.kaufmann.dev/imprint?site=dolmo.kaufmann.dev"
-		>
-			Imprint
-		</a>
-		<a
-			class="underline-offset-4 hover:text-foreground hover:underline"
-			href="https://legal.kaufmann.dev/privacy?site=dolmo.kaufmann.dev"
-		>
-			Privacy
-		</a>
-	</nav>
-</main>
+		<nav aria-label="Legal" class="flex gap-4 text-xs text-muted-foreground">
+			<a
+				class="hover:text-foreground pointer-coarse:py-3"
+				href="https://legal.kaufmann.dev/imprint?site=dolmo.kaufmann.dev"
+			>
+				Imprint
+			</a>
+			<a
+				class="hover:text-foreground pointer-coarse:py-3"
+				href="https://legal.kaufmann.dev/privacy?site=dolmo.kaufmann.dev"
+			>
+				Privacy
+			</a>
+		</nav>
+	</main>
+</div>

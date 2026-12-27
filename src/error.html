@@ -4,48 +4,94 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Error %sveltekit.status% · Dolmo</title>
+		<!-- Shown when the app itself cannot render, so the teal accent of theme.css is written out here. -->
 		<style>
 			:root {
 				color-scheme: light dark;
-				font-family: 'Inter Variable', system-ui, sans-serif;
-				background: oklch(1 0 0);
-				color: oklch(0.145 0 0);
+				--primary: #00cce6;
+				--primary-foreground: #0b0f10;
+				--primary-strong: #00a7c1;
+				--background: #ffffff;
+				--foreground: oklch(from var(--primary) 0.209 calc(c * 0.04) h);
+				--muted-foreground: oklch(from var(--primary) 0.485 calc(c * 0.04) h);
 			}
 			@media (prefers-color-scheme: dark) {
 				:root {
-					background: oklch(0.145 0 0);
-					color: oklch(0.985 0 0);
+					--primary: #04daf4;
+					--primary-strong: #80f8ff;
+					--background: #0b0f10;
+					--foreground: oklch(from var(--primary) 0.94 calc(c * 0.04) h);
+					--muted-foreground: oklch(from var(--primary) 0.721 calc(c * 0.04) h);
 				}
 			}
+			body {
+				margin: 0;
+				min-height: 100dvh;
+				display: grid;
+				place-items: center;
+				padding: 2.5rem 1rem;
+				box-sizing: border-box;
+				background: var(--background);
+				color: var(--foreground);
+				font:
+					14px/1.5 'Inter Variable',
+					'Inter',
+					system-ui,
+					sans-serif;
+			}
 			main {
-				display: flex;
-				min-height: 100svh;
-				max-width: 28rem;
-				margin: 0 auto;
-				padding: 0 1rem;
-				flex-direction: column;
-				align-items: center;
-				justify-content: center;
-				gap: 1rem;
-				text-align: center;
+				width: 100%;
+				max-width: 20rem;
+			}
+			svg {
+				display: block;
+				width: 2.5rem;
+				margin-bottom: 1.5rem;
+				fill: var(--primary);
 			}
 			h1 {
-				margin: 0;
-				font-size: 1.5rem;
+				margin: 0.5rem 0;
+				font-size: 24px;
+				font-weight: 600;
+				line-height: 1.33;
 			}
 			p {
 				margin: 0;
-				opacity: 0.75;
+				color: var(--muted-foreground);
+			}
+			.status {
+				font-size: 12px;
 			}
 			a {
-				color: inherit;
-				font-weight: 500;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				height: 44px;
+				margin-top: 1.5rem;
+				border-radius: 999px;
+				background: var(--primary);
+				color: var(--primary-foreground);
+				font-weight: 600;
+				text-decoration: none;
+			}
+			a:hover {
+				background: var(--primary-strong);
+			}
+			a:focus-visible {
+				outline: 2px solid var(--primary);
+				outline-offset: 2px;
 			}
 		</style>
 	</head>
 	<body>
 		<main>
-			<p>Error %sveltekit.status%</p>
+			<svg viewBox="0 0 32 32" aria-hidden="true">
+				<path
+					fill-rule="evenodd"
+					d="M4.5 3H16.5A11 11 0 0 1 16.5 25H10L4.5 30.5ZM9.5 11h3v6h-3ZM15 7h3v14h-3ZM20.5 11h3v6h-3Z"
+				/>
+			</svg>
+			<p class="status">Error %sveltekit.status%</p>
 			<h1>Something went wrong</h1>
 			<p>Dolmo ran into a problem on its side. Reload the page or try again in a moment.</p>
 			<a href="/">Back to Dolmo</a>

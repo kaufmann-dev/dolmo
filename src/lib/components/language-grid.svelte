@@ -56,28 +56,29 @@
 	}
 </script>
 
-<div class="flex flex-col gap-2">
-	<ul class="grid grid-cols-4 gap-2 sm:grid-cols-6" aria-label="Languages">
+<div class="flex flex-col gap-3">
+	<ul class="grid grid-cols-3 gap-3 min-[360px]:grid-cols-4 sm:grid-cols-6" aria-label="Languages">
 		{#each visible as code (code)}
 			{@const position = selected.indexOf(code) + 1}
 			{@const isPinned = pins.has(code)}
 			<li>
 				<Toggle
-					variant="outline"
 					title={languageName(code)}
 					aria-label={pins.editing ? `Pin ${languageName(code)}` : languageName(code)}
-					class="relative flex h-auto min-h-18 w-full flex-col gap-1.5 rounded-2xl px-0.5 py-2.5 aria-pressed:border-primary-ink aria-pressed:bg-primary/15"
+					class="relative flex h-full min-h-20 w-full min-w-0 flex-col justify-start gap-2 rounded-lg bg-card px-1 py-3 text-foreground hover:bg-card hover:tint-muted aria-pressed:bg-card aria-pressed:tint-selected aria-pressed:hover:tint-primary-soft-strong pointer-coarse:h-full"
 					disabled={pins.editing && !isPinned && pins.full}
 					pressed={pins.editing ? isPinned : position > 0}
 					onPressedChange={(pressed) => (pins.editing ? pins.toggle(code) : toggle(code, pressed))}
 				>
 					<LanguageFlag {code} class="w-8" />
-					<span class="line-clamp-2 max-w-full text-xs font-semibold text-balance break-words">
+					<span
+						class="line-clamp-2 max-w-full text-xs font-medium text-balance break-words sm:text-sm"
+					>
 						{languageName(code)}
 					</span>
 					{#if pins.editing ? isPinned : position > 0}
 						<span
-							class="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-primary text-[0.7rem] font-semibold text-primary-foreground tabular-nums"
+							class="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums"
 						>
 							{#if pins.editing}
 								<PinIcon class="size-3" fill="currentColor" />
@@ -91,8 +92,6 @@
 		{/each}
 	</ul>
 	{#if hiddenCount > 0}
-		<Button variant="outline" class="h-11 w-full rounded-2xl" onclick={() => (expanded = true)}>
-			Load more…
-		</Button>
+		<Button variant="secondary" class="w-full" onclick={() => (expanded = true)}>Load more…</Button>
 	{/if}
 </div>

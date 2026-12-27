@@ -1,5 +1,4 @@
 <script lang="ts">
-	import MicIcon from '@lucide/svelte/icons/mic';
 	import SkipForwardIcon from '@lucide/svelte/icons/skip-forward';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,6 +6,7 @@
 	import ListenButton from '#lib/components/listen-button.svelte';
 	import ListeningOrb from '#lib/components/listening-orb.svelte';
 	import TurnCard from '#lib/components/turn-card.svelte';
+	import { scrollEdges } from '#lib/scroll-edges.ts';
 	import type { Interpreter, Status, Turn } from '#lib/interpreter.svelte.ts';
 
 	let { interpreter }: { interpreter: Interpreter } = $props();
@@ -61,12 +61,11 @@
 		return () => void wakeLock?.release();
 	}}
 >
-	<div class="min-h-0 flex-1 overflow-y-auto">
-		<div class="mx-auto w-full max-w-2xl px-4 pt-4 pb-6">
+	<div class="scroll-edges min-h-0 flex-1 overflow-y-auto" {@attach scrollEdges}>
+		<div class="mx-auto w-full max-w-2xl px-4 pt-6 pb-10">
 			{#if turns.length === 0}
-				<Empty.Root class="mt-10 border-0">
+				<Empty.Root>
 					<Empty.Header>
-						<Empty.Media variant="icon"><MicIcon /></Empty.Media>
 						<Empty.Title>Start talking</Empty.Title>
 						<Empty.Description class="text-pretty">
 							{#if hold}
@@ -78,9 +77,9 @@
 					</Empty.Header>
 				</Empty.Root>
 			{:else}
-				<ol class="flex flex-col gap-3" aria-label="Translations">
+				<ol class="flex flex-col gap-10" aria-label="Translations">
 					{#each turns as turn (turn.id)}
-						<li {@attach followText(turn)}>
+						<li class="scroll-mb-4" {@attach followText(turn)}>
 							<TurnCard {turn} {interpreter} />
 						</li>
 					{/each}
@@ -89,17 +88,11 @@
 		</div>
 	</div>
 
-	<div
-		class="shrink-0 border-t bg-background/90 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur"
-	>
+	<div class="shrink-0 bg-background pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
 		<div class="mx-auto grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4">
 			<div class="justify-self-start">
 				{#if interpreter.status === 'speaking'}
-					<Button
-						variant="outline"
-						class="h-11 rounded-full px-4"
-						onclick={() => interpreter.skip()}
-					>
+					<Button variant="soft" onclick={() => interpreter.skip()}>
 						<SkipForwardIcon />
 						Skip
 					</Button>
@@ -108,17 +101,13 @@
 			{#if hold}
 				<ListenButton {interpreter} />
 			{:else}
-				<div class="flex flex-col items-center gap-1.5">
+				<div class="flex flex-col items-center gap-2">
 					<ListeningOrb status={interpreter.status} />
 					<p class="text-sm font-medium" aria-live="polite">{statusLabels[interpreter.status]}</p>
 				</div>
 			{/if}
 			<div class="justify-self-end">
-				<Button
-					variant="secondary"
-					class="h-11 rounded-full px-4"
-					onclick={() => interpreter.stop()}
-				>
+				<Button variant="secondary" onclick={() => interpreter.stop()}>
 					<SquareIcon />
 					Stop
 				</Button>

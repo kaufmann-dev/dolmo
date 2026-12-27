@@ -202,8 +202,10 @@ Avoid these legacy Svelte features in new or refactored code:
   <ModeWatcher />
   {@render children()}
   ```
-- **Visual styling**: Use the stock shadcn-svelte components and generated theme in `src/routes/layout.css`. Preserve their default shadows, animations, and keyboard focus styling. Use theme tokens and component variants for consistent styling.
-- **Accent**: the teal of the `design-system` skill, defined in `src/routes/layout.css`. `--primary` is a fill, always with `--primary-foreground` (near-black) on it, and `--primary-strong` that fill when hovered. For text, icons, lines, focus, and progress on the page use `--primary-ink` (`text-primary-ink`), because the fill is too pale to read on white. `src/lib/components/logo.svelte` and `src/lib/assets/favicon.svg` hold the logo.
+- The interface uses the `design-system` skill. `src/routes/theme.css` and `src/routes/theme.tailwind.css` are copies from it: never edit them here. The accent is `data-accent` on `<html>`, in `src/app.html`. Do not define other accents.
+- The components in `src/lib/components/ui` are adapted to the design system: buttons have a `soft` and no `outline` variant, and shadows, transitions, and ring classes are removed because the theme switches them off. Remove them from newly copied components too.
+- `src/error.html` and `src/lib/assets/favicon.svg` cannot load the theme, so they repeat the accent's values. Change them together with `data-accent`.
+- In `src/lib/components/listening-orb.svelte` the strong accent fill means that people can talk now, and the soft one that Dolmo is busy. Nothing there may depend on animation, which the theme switches off.
 - ESLint checks `src/lib/components/ui`, including customized components. Keep exceptions limited to the stock Button link forwarding and ChartTooltip callback parameter; do not ignore the directory or disable unrelated rules.
 
 ## Backend and Services

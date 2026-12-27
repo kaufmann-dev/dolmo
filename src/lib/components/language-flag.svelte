@@ -13,7 +13,8 @@
 		alt=""
 		loading="lazy"
 		class={cn(
-			'aspect-[4/3] w-6 rounded-[3px] object-cover shadow-sm ring-1 ring-foreground/10',
+			// The outline keeps the white parts of a flag apart from the surface below it.
+			'aspect-[4/3] w-6 rounded-xs object-cover outline-1 -outline-offset-1 outline-foreground/15',
 			className
 		)}
 	/>

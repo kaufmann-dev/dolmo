@@ -57,7 +57,7 @@
 		aria-keyshortcuts="Space"
 		aria-pressed={interpreter.status === 'hearing'}
 		disabled={interpreter.status === 'starting'}
-		class="grid size-28 touch-none place-items-center rounded-full outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+		class="group/listen touch-none rounded-full select-none [-webkit-touch-callout:none]"
 		onpointerdown={(event) => {
 			event.currentTarget.setPointerCapture(event.pointerId);
 			press();

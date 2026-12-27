@@ -27,12 +27,14 @@
 	<title>{content.title} · Dolmo</title>
 </svelte:head>
 
-<main
-	class="mx-auto flex min-h-svh w-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
->
-	<Logo class="size-10" />
-	<p class="text-sm text-muted-foreground">Error {page.status}</p>
-	<h1 class="text-2xl font-semibold">{content.title}</h1>
-	<p class="text-muted-foreground">{content.description}</p>
-	<Button href={resolve('/(app)')} class="h-11 px-5">Back to Dolmo</Button>
-</main>
+<div class="flex min-h-dvh items-center justify-center px-4 py-10">
+	<main class="flex w-full max-w-80 flex-col gap-6">
+		<Logo class="size-10" />
+		<div class="flex flex-col gap-2">
+			<p class="text-xs text-muted-foreground tabular-nums">Error {page.status}</p>
+			<h1 class="text-2xl font-semibold">{content.title}</h1>
+			<p class="text-sm text-muted-foreground">{content.description}</p>
+		</div>
+		<Button href={resolve('/(app)')} class="w-full">Back to Dolmo</Button>
+	</main>
+</div>
