@@ -175,3 +175,24 @@ export function languageName(code: string): string {
 export function isSupportedLanguage(code: string): code is LanguageCode {
 	return (SUPPORTED_LANGUAGES as readonly string[]).includes(code);
 }
+
+/** Normalizes a language tag (including ISO 639-3 from Scribe) to its base language subtag. */
+export function normalizeLanguageCode(code: string | null | undefined): string | null {
+	if (!code) return null;
+	try {
+		const language = new Intl.Locale(code.replaceAll('_', '-')).language;
+		return language === 'und' ? null : language;
+	} catch {
+		return null;
+	}
+}
+
+/** True when two codes refer to the same spoken language (ignoring region, script, or nb/nn). */
+export function sameLanguage(first: string, second: string): boolean {
+	const base = (code: string) => {
+		const normalized = normalizeLanguageCode(code);
+		return normalized === 'nb' || normalized === 'nn' ? 'no' : normalized;
+	};
+	const a = base(first);
+	return a !== null && a === base(second);
+}

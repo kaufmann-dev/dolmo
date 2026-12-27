@@ -25,8 +25,8 @@ export const TranslationRequest = z.object({
 export type TranslationRequest = z.infer<typeof TranslationRequest>;
 
 /**
- * One line of the response of `/api/translate`. A response with `done` but without text means that
- * the turn is in this language already. One that ends without `done` or `error` was cut off.
+ * One line of the response of `/api/translate`. A response with `done` but without text means
+ * nothing needed to be spoken. One that ends without `done` or `error` was cut off.
  */
 export type TranslationMessage =
 	| { type: 'text'; text: string }

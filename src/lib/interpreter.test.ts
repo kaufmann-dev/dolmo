@@ -91,10 +91,12 @@ describe('Interpreter', () => {
 	afterEach(() => void vi.useRealTimers());
 
 	it('speaks only after the speaker has finished, and skips the spoken language', async () => {
-		const { interpreter, to, hear, scribe, played, finishPlayback } = await setup('hands-free');
+		const { interpreter, requests, to, hear, scribe, played, finishPlayback } =
+			await setup('hands-free');
 		hear.speechStart();
 		scribe.heard('Guten Tag', 'de');
 		scribe.almostEnded('Guten Tag');
+		expect(requests.map(({ request }) => request.language)).toEqual(['en']);
 		to('en').text('Hello');
 		to('en').audio(samples);
 		expect(interpreter.status).toBe('hearing');
@@ -102,7 +104,6 @@ describe('Interpreter', () => {
 
 		scribe.ended('Guten Tag.');
 		expect(interpreter.speaking).toEqual({ turnId: 1, language: 'en' });
-		to('de').done();
 		to('en').done();
 		await finishPlayback();
 		expect(interpreter.status).toBe('ready');
@@ -128,8 +129,11 @@ describe('Interpreter', () => {
 		expect(interpreter.turns[0].translations).toEqual([]);
 
 		scribe.ended('Can you come tomorrow?');
-		expect(requests).toHaveLength(4);
-		expect(requests[2].request.text).toBe('Can you come tomorrow?');
+		expect(requests).toHaveLength(3);
+		expect(requests[2].request).toMatchObject({
+			language: 'de',
+			text: 'Can you come tomorrow?'
+		});
 		expect(played).toHaveLength(0);
 		to('de').audio(samples);
 		expect(interpreter.speaking?.language).toBe('de');
@@ -318,5 +322,64 @@ describe('Interpreter', () => {
 		expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
 		expect(transcriber.close).toHaveBeenCalled();
 		expect(interpreter.status).toBe('idle');
+	});
+
+	it('skips regional and script variants of the spoken language', async () => {
+		const { requests, hear, scribe } = await setup('hands-free', ['pt-BR', 'en']);
+		hear.speechStart();
+		scribe.heard('Bom dia', 'pt');
+		scribe.ended('Bom dia.');
+		expect(requests.map(({ request }) => request.language)).toEqual(['en']);
+	});
+
+	it('cancels the spoken language when Scribe reports it after translation starts', async () => {
+		const { interpreter, requests, to, say, scribe, played, finishPlayback } = await setup('hold');
+		await say('Sounds good.');
+		expect(requests.map(({ request }) => request.language)).toEqual(['de', 'en']);
+		const [deRequest, enRequest] = requests;
+		enRequest.events.text('Sounds good.');
+
+		// Final language arrives from committed_transcript_with_timestamps while requests are in flight.
+		scribe.heard('Sounds good.', 'en');
+		expect(enRequest.signal.aborted).toBe(true);
+		expect(deRequest.signal.aborted).toBe(false);
+		expect(interpreter.turns[0].translations).toEqual([
+			{ language: 'de', text: '', failed: false },
+			{ language: 'en', text: '', failed: false }
+		]);
+
+		// Late events on the aborted request are ignored.
+		enRequest.events.audio(samples);
+		enRequest.events.done();
+		expect(played).toHaveLength(0);
+
+		to('de').text('Klingt gut.');
+		to('de').audio(samples);
+		to('de').done();
+		expect(interpreter.speaking).toEqual({ turnId: 1, language: 'de' });
+		await finishPlayback();
+		expect(interpreter.status).toBe('ready');
+		expect(played).toHaveLength(1);
+		expect(interpreter.canReplay(1, 'en')).toBe(false);
+	});
+
+	it('switches tracks when Scribe corrects an earlier language guess', async () => {
+		const { interpreter, requests, to, hear, scribe, finishPlayback } = await setup('hands-free');
+		hear.speechStart();
+		scribe.heard('Okay', 'en');
+		scribe.almostEnded('Okay');
+		expect(requests.map(({ request }) => request.language)).toEqual(['de']);
+
+		scribe.heard('Okay.', 'de');
+		expect(requests[0].signal.aborted).toBe(true);
+		expect(requests.map(({ request }) => request.language)).toEqual(['de', 'en']);
+
+		scribe.ended('Okay.');
+		to('en').text('Okay.');
+		to('en').audio(samples);
+		to('en').done();
+		expect(interpreter.speaking).toEqual({ turnId: 1, language: 'en' });
+		await finishPlayback();
+		expect(interpreter.status).toBe('ready');
 	});
 });

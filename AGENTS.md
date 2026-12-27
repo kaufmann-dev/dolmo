@@ -275,7 +275,7 @@ For Coolify and Railpack:
 
 - Flow per turn: `Microphone` (`#lib/audio/microphone.ts`) → `Interpreter` (`#lib/interpreter.svelte.ts`) → `Transcriber` (`#lib/transcriber.ts`) → Scribe, straight from the browser (`#lib/scribe-connection.ts`) → one `translate` request per selected language (`#lib/translator.ts`) → `/api/translate` → `interpret` (`#lib/server/interpret.ts`: Claude, then speech per sentence) → `Player` (`#lib/audio/player.ts`).
 - The API keys stay on the server. The browser gets single-use Scribe tokens from `transcriptionToken` (`#lib/transcription.remote.ts`).
-- Claude answers `=` (`SAME_LANGUAGE`) when everything was said in the target language already; that language stays silent. Never ask the user which language is spoken.
+- Scribe detects the spoken language, and `Interpreter` skips translating into it (and cancels the request if the language arrives late). Never ask the user which language is spoken.
 - Keep thinking off for Claude and the answer free of anything but the translation: every word is spoken aloud, and waiting is what people notice most.
 - Both turn modes share everything except what starts and ends a turn: the button (`press`, `release`, Scribe's `manual` commits), or speech detection and Scribe's turn prediction. Scribe's turn prediction parameters are rejected with `manual` commits.
 - In hands-free mode, Scribe ends the turn. The browser's `speechEnd` comes later and only covers what Scribe did not understand.

@@ -69,9 +69,9 @@ You need Node 26, pnpm 12, Podman, an
    [ElevenLabs Scribe v3 Live](https://elevenlabs.io/docs/overview/models#scribe-v3-live), which
    writes it down. The browser connects with a single-use token from the server. The API keys stay
    on the server.
-2. **Translating**: The server asks Claude Haiku 5.5 for one translation per selected language, all at
-   the same time. Claude leaves out a language if everything was said in it already. In hands-free
-   mode this starts as soon as the speaker has probably finished, and again if they go on.
+2. **Translating**: The server asks Claude Haiku 5.5 for one translation per other selected
+   language, all at the same time, skipping the language Scribe heard. In hands-free mode this
+   starts as soon as the speaker has probably finished, and again if they go on.
 3. **Speaking**: ElevenLabs v4 Turbo speaks each sentence as soon as it is translated, always in the
    same voice. The browser plays the translations one after another and keeps them for replays.
 

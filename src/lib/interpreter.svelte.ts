@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { Microphone, MicrophoneError, type MicrophoneEvents } from '#lib/audio/microphone.ts';
 import { Clip, Player } from '#lib/audio/player.ts';
-import type { LanguageCode } from '#lib/languages.ts';
+import { sameLanguage, type LanguageCode } from '#lib/languages.ts';
 import { nextTrack, type Track } from '#lib/playback-order.ts';
 import type { SegmentEnd } from '#lib/scribe-connection.ts';
 import { Transcriber, type TranscriberEvents } from '#lib/transcriber.ts';
@@ -38,10 +38,15 @@ export type Turn = {
 	translations: Translation[];
 };
 
-type ActiveTrack = Track & { language: LanguageCode; clip: Clip };
+type ActiveTrack = Track & {
+	language: LanguageCode;
+	clip: Clip;
+	/** Aborts this language's in-flight translation request, when one was started. */
+	cancel: (() => void) | null;
+};
 
-/** The translations of one text into all languages. */
-type Job = { text: string; cancel: () => void; failed: boolean };
+/** The translations of one text into the target languages. */
+type Job = { text: string; failed: boolean };
 
 export type InterpreterDevices = {
 	createContext: () => AudioContext;
@@ -275,14 +280,19 @@ export class Interpreter {
 			heard: (text, language) => {
 				const turn = this.#turn;
 				if (!turn) return;
+				const previousLanguage = turn.originalLanguage;
 				turn.original = text;
 				turn.originalLanguage = language ?? turn.originalLanguage;
-				if (!this.#job || sameText(text, this.#job.text)) return;
-				this.#cancelJob();
-				if (this.mode !== 'hands-free' || this.status !== 'translating') return;
-				this.status = 'hearing';
-				// Only the last words came late: speech detection will not report another end.
-				if (!this.#talking) this.#transcriber?.finish();
+				if (!this.#job) return;
+				if (!sameText(text, this.#job.text)) {
+					this.#cancelJob();
+					if (this.mode !== 'hands-free' || this.status !== 'translating') return;
+					this.status = 'hearing';
+					// Only the last words came late: speech detection will not report another end.
+					if (!this.#talking) this.#transcriber?.finish();
+					return;
+				}
+				if (turn.originalLanguage !== previousLanguage) this.#syncSpokenLanguage();
 			},
 			almostEnded: (text) => this.#translate(text),
 			ended: (text) => {
@@ -313,14 +323,12 @@ export class Interpreter {
 		};
 	}
 
-	/** Translates the turn into every language, unless this is under way already. */
+	/** Translates the turn into every language except the spoken one, unless under way already. */
 	#translate(text: string): void {
 		const turn = this.#turn;
 		if (!turn || (this.#job && sameText(text, this.#job.text))) return;
 		this.#cancelJob();
-		const cancelled = new AbortController();
-		const signal = AbortSignal.any([cancelled.signal, this.#conversation.signal]);
-		const job: Job = { text, cancel: () => cancelled.abort(), failed: false };
+		const job: Job = { text, failed: false };
 		this.#job = job;
 		turn.translations = this.languages.map((language) => ({ language, text: '', failed: false }));
 		this.#tracks = this.languages.map((language) => ({
@@ -328,40 +336,90 @@ export class Interpreter {
 			clip: new Clip(),
 			audible: false,
 			settled: false,
-			played: false
+			played: false,
+			cancel: null
 		}));
 
 		for (const [index, track] of this.#tracks.entries()) {
-			const { language, clip } = track;
-			const translation = turn.translations[index];
-			const settle = () => {
+			if (isSpokenLanguage(turn, track.language)) {
 				track.settled = true;
-				clip.finish();
-				this.#advance();
-			};
-			// These also work after the turn, for a translation that was too late to be spoken.
-			void this.#devices.translate(
-				{ text, language, context: this.#contextFor(language) },
-				{
-					text: (part) => (translation.text += part),
-					audio: (samples) => {
-						track.audible = true;
-						clip.add(samples);
-						this.#clips.set(clipKey(turn.id, language), clip);
-						this.#advance();
-					},
-					done: settle,
-					failed: (message) => {
-						// One lost network fails every language; say so once.
-						if (!job.failed) this.#onError(message);
-						job.failed = true;
-						translation.failed = true;
-						settle();
-					}
-				},
-				signal
-			);
+				track.clip.finish();
+			} else {
+				this.#startTrack(turn, job, index);
+			}
 		}
+	}
+
+	#startTrack(turn: Turn, job: Job, index: number): void {
+		const track = this.#tracks[index];
+		const translation = turn.translations[index];
+		const { language, clip } = track;
+		const cancelled = new AbortController();
+		const signal = AbortSignal.any([cancelled.signal, this.#conversation.signal]);
+		track.cancel = () => cancelled.abort();
+
+		const settle = () => {
+			if (signal.aborted) return;
+			track.settled = true;
+			clip.finish();
+			if (this.#job === job) this.#advance();
+		};
+		// These also work after the turn, for a translation that was too late to be spoken.
+		void this.#devices.translate(
+			{ text: job.text, language, context: this.#contextFor(language) },
+			{
+				text: (part) => {
+					if (!signal.aborted) translation.text += part;
+				},
+				audio: (samples) => {
+					if (signal.aborted) return;
+					track.audible = true;
+					clip.add(samples);
+					this.#clips.set(clipKey(turn.id, language), clip);
+					if (this.#job === job) this.#advance();
+				},
+				done: settle,
+				failed: (message) => {
+					if (signal.aborted) return;
+					// One lost network fails every language; say so once.
+					if (!job.failed) this.#onError(message);
+					job.failed = true;
+					translation.failed = true;
+					settle();
+				}
+			},
+			signal
+		);
+	}
+
+	/**
+	 * Updates an in-flight job when Scribe detects or revises the turn's language: cancels the
+	 * spoken language so it is never spoken, and starts any language that had been skipped.
+	 */
+	#syncSpokenLanguage(): void {
+		const turn = this.#turn;
+		const job = this.#job;
+		if (!turn || !job || !turn.originalLanguage) return;
+		for (const [index, track] of this.#tracks.entries()) {
+			const translation = turn.translations[index];
+			if (isSpokenLanguage(turn, track.language)) {
+				if (!track.cancel) continue;
+				track.cancel();
+				track.cancel = null;
+				track.audible = false;
+				track.settled = true;
+				track.clip = new Clip();
+				track.clip.finish();
+				translation.text = '';
+				translation.failed = false;
+				this.#clips.delete(clipKey(turn.id, track.language));
+			} else if (!track.cancel && !track.played) {
+				track.settled = false;
+				track.clip = new Clip();
+				this.#startTrack(turn, job, index);
+			}
+		}
+		this.#advance();
 	}
 
 	/** What was said before the current turn, as far as this language is concerned. */
@@ -381,7 +439,7 @@ export class Interpreter {
 	/** Drops translations of a text that has changed. */
 	#cancelJob(): void {
 		if (!this.#job || !this.#turn) return;
-		this.#job.cancel();
+		for (const track of this.#tracks) track.cancel?.();
 		this.#job = null;
 		this.#tracks = [];
 		this.#turn.translations = [];
@@ -455,6 +513,10 @@ export class Interpreter {
 		clearTimeout(this.#echoTimer);
 		this.#echoTimer = setTimeout(() => this.#microphone?.resume(), ECHO_TAIL_MS);
 	}
+}
+
+function isSpokenLanguage(turn: Turn, language: LanguageCode): boolean {
+	return turn.originalLanguage !== null && sameLanguage(turn.originalLanguage, language);
 }
 
 function clipKey(turnId: number, language: LanguageCode): string {

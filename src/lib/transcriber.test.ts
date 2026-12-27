@@ -152,4 +152,31 @@ describe('Transcriber', () => {
 		await settle();
 		expect(events.failed).toHaveBeenCalledExactlyOnceWith('Check the key.');
 	});
+
+	it('reports language_code from eager_end_of_turn and committed_transcript before ending', async () => {
+		const { transcriber, events, connections } = setup('automatic');
+		transcriber.begin();
+		await settle();
+		const [scribe] = connections;
+
+		scribe.receive({ message_type: 'eager_end_of_turn', text: 'Hello', language_code: 'eng' });
+		expect(events.heard).toHaveBeenLastCalledWith('Hello', 'en');
+		expect(events.almostEnded).toHaveBeenCalledWith('Hello');
+
+		scribe.receive({ message_type: 'committed_transcript', text: 'Hallo.', language_code: 'deu' });
+		expect(events.heard).toHaveBeenLastCalledWith('Hallo.', 'de');
+		expect(events.ended).toHaveBeenLastCalledWith('Hallo.');
+	});
+
+	it('ignores undetermined or invalid language codes', async () => {
+		const { transcriber, events, connections } = setup('automatic');
+		transcriber.begin();
+		await settle();
+		const [scribe] = connections;
+
+		scribe.receive(partial('Hello', 'eng'));
+		scribe.receive(partial('Hello there', 'und'));
+		scribe.receive(partial('Hello there now', 'bad_tag_!!!'));
+		expect(events.heard).toHaveBeenLastCalledWith('Hello there now', 'en');
+	});
 });

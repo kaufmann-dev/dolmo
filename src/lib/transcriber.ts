@@ -1,3 +1,4 @@
+import { normalizeLanguageCode } from '#lib/languages.ts';
 import {
 	openScribeConnection,
 	type OpenScribeConnection,
@@ -167,10 +168,13 @@ export class Transcriber {
 			case 'eager_end_of_turn':
 				if (!this.#active || !text) return;
 				this.#partial = text;
+				if (this.#updateLanguage(message.language_code)) {
+					this.#events.heard(this.#text, this.#language);
+				}
 				this.#events.almostEnded(this.#text);
 				return;
 			case 'committed_transcript':
-				this.#commit(text);
+				this.#commit(text, message.language_code);
 				return;
 			case 'committed_transcript_with_timestamps':
 				// The same text again, now with its final language.
@@ -178,24 +182,39 @@ export class Transcriber {
 		}
 	}
 
+	#updateLanguage(language: string | null | undefined): boolean {
+		const normalized = normalizeLanguageCode(language);
+		if (!normalized || normalized === this.#language) return false;
+		this.#language = normalized;
+		return true;
+	}
+
 	#hear(language: string | null | undefined): void {
-		if (language) this.#language = new Intl.Locale(language).language;
+		this.#updateLanguage(language);
 		this.#events.heard(this.#text, this.#language);
 	}
 
-	#commit(text: string): void {
+	#commit(text: string, language?: string | null): void {
 		this.#commits = Math.max(0, this.#commits - 1);
 		if (!this.#active) return;
 		if (text) this.#segments.push(text);
 		this.#partial = '';
+		const heardLanguage = this.#updateLanguage(language);
 		if (this.#segmentEnd === 'manual') {
 			// Scribe also ends long segments by itself, while the speaker goes on.
-			if (this.#finishing && this.#commits === 0) this.#end();
-			else if (text) this.#hear(null);
+			if (this.#finishing && this.#commits === 0) {
+				if (heardLanguage) this.#events.heard(this.#text, this.#language);
+				this.#end();
+			} else if (text || heardLanguage) {
+				this.#events.heard(this.#text, this.#language);
+			}
 			return;
 		}
 		// Without any text, the speaker may only be about to start.
-		if (this.#text || this.#finishing) this.#end();
+		if (this.#text || this.#finishing) {
+			if (heardLanguage) this.#events.heard(this.#text, this.#language);
+			this.#end();
+		}
 	}
 
 	#end(): void {
