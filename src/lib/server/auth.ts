@@ -18,8 +18,8 @@ export const auth = betterAuth({
 	secret: BETTER_AUTH_SECRET,
 	database: drizzleAdapter(db, { provider: 'pg' }),
 	emailAndPassword: { enabled: false },
-	// Seven days from sign-in, never extended; then the user signs in again.
-	session: { expiresIn: 60 * 60 * 24 * 7, disableSessionRefresh: true },
+	// 30 days from sign-in, never extended; then the user signs in again.
+	session: { expiresIn: 60 * 60 * 24 * 30, disableSessionRefresh: true },
 	plugins: [
 		// Admission is decided by the identity provider's access policy for this client.
 		genericOAuth({

@@ -97,7 +97,7 @@ All variables are required. Copy `.env.example` to `.env` for local development.
 
 Dolmo shows its own login screen; **Sign in** starts an OIDC Authorization Code flow with PKCE
 against the configured provider, whose access policy decides who may use Dolmo. Sessions last
-seven days and are never extended, and signing out also ends the provider session.
+30 days and are never extended, and signing out also ends the provider session.
 
 - Public Client: Off
 - Callback URL: `/api/auth/callback/oidc`

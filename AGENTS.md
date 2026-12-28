@@ -216,7 +216,7 @@ Avoid these legacy Svelte features in new or refactored code:
   - _Hook_: `return svelteKitHandler({ event, resolve, auth, building });` with `building` from `$app/env`.
   - _Client_: `export const authClient = createAuthClient();`
   - _Cookies_: `plugins: [sveltekitCookies(getRequestEvent)]`
-  - _Sign-in_: OIDC only (provider ID in `#lib/auth-provider.ts`, callback `/api/auth/callback/oidc`); email/password stays disabled. Sessions last seven days without refresh. Admission is the identity provider's access policy; do not add app-level allowlists.
+  - _Sign-in_: OIDC only (provider ID in `#lib/auth-provider.ts`, callback `/api/auth/callback/oidc`); email/password stays disabled. Sessions last 30 days without refresh. Admission is the identity provider's access policy; do not add app-level allowlists.
   - _Access_: `handleAccess` in `src/hooks.server.ts` redirects signed-out visitors of `(app)` pages to `/login`. Put new protected pages in `src/routes/(app)/`. Remote functions and `+server.ts` endpoints are not covered by the redirect: call `requireUser()` from `#lib/server/session.ts` or check `locals.user` in every one.
   - _Return paths_: pass post-login destinations through `safeReturnPath` (`#lib/redirect.ts`).
 - **Forms**: Always use remote functions with Zod. Follow the chain: `zod schema -> form(...) in a .remote.ts file -> shadcn-svelte field components`. Do not use Superforms, formsnap, or form actions for new forms.
