@@ -41,7 +41,7 @@ pnpm drizzle-kit migrate     # Execute migrations
 - **Auth**: Better Auth with the `genericOAuth` OIDC plugin
 - **Interpreting**: ElevenLabs Scribe v3 Live (speech recognition, from the browser), `@anthropic-ai/sdk` (Claude Haiku 5.5, translation), `@elevenlabs/elevenlabs-js` (Eleven v4 Turbo, speech), `@ricky0123/vad-web` (speech detection in the browser)
 - **Forms**: SvelteKit remote functions (`form`) and Zod
-- **Email**: Resend and `better-svelte-email`
+- **Email**: Resend and `better-svelte-email` when email is implemented (not installed)
 - **i18n**: Paraglide
 - **Testing**: Vitest
 
@@ -249,7 +249,7 @@ Avoid these legacy Svelte features in new or refactored code:
   	<Button type="submit" disabled={!!subscribe.pending}>Subscribe</Button>
   </form>
   ```
-- **Email**: Use `better-svelte-email` for templates and Resend for delivery. Render components in server-only code, and send both HTML and plain text.
+- **Email**: Use `better-svelte-email` for templates and Resend for delivery when email is implemented (neither is installed). Render components in server-only code, and send both HTML and plain text.
   ```ts
   import Renderer, { toPlainText } from 'better-svelte-email/render';
   const html = await new Renderer().render(EmailTemplate, { props });
