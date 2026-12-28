@@ -28,8 +28,9 @@
 	{#if translations.length > 0}
 		<ul class="flex flex-col gap-2">
 			{#each translations as { language, text, failed } (language)}
-				{@const speaking =
-					interpreter.speaking?.turnId === turn.id && interpreter.speaking.language === language}
+				{const speaking = $derived(
+					interpreter.speaking?.turnId === turn.id && interpreter.speaking.language === language
+				)}
 				<li class={['flex items-start gap-3 rounded-lg bg-card p-4', speaking && 'tint-selected']}>
 					<div class="flex min-w-0 flex-1 flex-col gap-1">
 						<p

@@ -59,8 +59,8 @@
 <div class="flex flex-col gap-3">
 	<ul class="grid grid-cols-3 gap-3 min-[360px]:grid-cols-4 sm:grid-cols-6" aria-label="Languages">
 		{#each visible as code (code)}
-			{@const position = selected.indexOf(code) + 1}
-			{@const isPinned = pins.has(code)}
+			{const position = $derived(selected.indexOf(code) + 1)}
+			{const isPinned = $derived(pins.has(code))}
 			<li>
 				<Toggle
 					title={languageName(code)}
