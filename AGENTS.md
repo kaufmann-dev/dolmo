@@ -207,6 +207,9 @@ Avoid these legacy Svelte features in new or refactored code:
 - `src/error.html` and `src/lib/assets/favicon.svg` cannot load the theme, so they repeat the accent's values. Change them together with `data-accent`.
 - In `src/lib/components/listening-orb.svelte` the strong accent fill means that people can talk now, and the soft one that Dolmo is busy. Nothing there may depend on animation, which the theme switches off.
 - ESLint checks `src/lib/components/ui`, including customized components. Keep exceptions limited to the stock Button link forwarding and ChartTooltip callback parameter; do not ignore the directory or disable unrelated rules.
+- The iPhone Home Screen app needs `scope: "/"` in `static/manifest.webmanifest` (else Safari's bars
+  appear on other pages), and `#status-bar-color` without the `black-translucent` status bar style (else
+  iOS blurs the top). Its PNG icons use the dark theme's logo color, because iOS also puts it on black.
 
 ## Backend and Services
 
